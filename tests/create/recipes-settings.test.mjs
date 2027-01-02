@@ -501,3 +501,28 @@ test("reopened, a part the author shows by some other setting value says so plai
   assert.match(t.host.textContent, /they can already: it's shown by the setting mode/);
   assert.doesNotMatch(t.host.textContent, /mode is on/);
 });
+
+test("reopened, ticking and unticking takes back only this run's build, not the last run's", async () => {
+  const one = panel();
+  await one.settle();
+  await one.tickBox("timer: Players can hide it");
+  await one.click("Back to the editor");
+  const two = panel([], one);
+  await two.settle();
+  await two.tickBox("feed: Players can hide it");
+  assert.deepEqual(two.keys(), ["show_timer", "show_feed"]);
+  await two.untick("feed: Players can hide it");
+  assert.equal(el(two.ed.design, "feed").shown_if, undefined);
+  assert.deepEqual(el(two.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "the last run's stays");
+  assert.deepEqual(two.keys(), ["show_timer"]);
+});
+
+test("Back to the editor after Undo names what the design shows now", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  t.ed.undo();
+  await t.settle();
+  await t.click("Back to the editor");
+  assert.deepEqual(t.log.done.made, [], "Undo took the setting and its binding back: nothing to name");
+});

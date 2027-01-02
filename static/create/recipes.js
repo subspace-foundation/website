@@ -1759,6 +1759,11 @@ const canonOf = (v) => (Array.isArray(v) ? `[${v.map(canonOf).join(",")}]`
   : v && typeof v === "object" ? `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonOf(v[k])}`).join(",")}}`
     : JSON.stringify(v));
 const fieldOf = (e, path) => path.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), e);
+/** Whether `design` still holds one of a build's patch entries ({ id, path, value }) as it made it. */
+export const patchHolds = (design, p) => {
+  const e = (design.elements || []).find((x) => x.id === p.id);
+  return !!e && JSON.stringify(fieldOf(e, p.path)) === JSON.stringify(p.value);
+};
 function putField(e, path, v) {
   const ks = path.split(".");
   let o = e;
@@ -1821,7 +1826,8 @@ export function settingParts(design, before = null) {
 /**
  * The settings `a` asks for, in order: { id (the answers' name for it), type, key (the one it would
  * like), name (the one it starts with), value (its default), part, colour }. A Made entry with a
- * `key` names a look row: the Made list leaves it out once the look has none with that key.
+ * `key` names a look row: the Made list leaves it out once the look has none with that key; one with
+ * `bound` (patch entries) goes once the design holds none of them (Undo, or changed by hand).
  */
 export function settingWants(design, a, before = null) {
   const out = [];
@@ -1960,12 +1966,14 @@ export const PLAYER_SETTINGS = {
       if (k.reused) made.push({ what: `Your setting ${k.key}, “${k.name}”, used as it is`, where: "Look tab, Settings", key: k.key });
       if (w.type === "bool") {
         const g = base.elements.find((e) => e.id === p.id);
-        patch.push({ id: p.id, path: "shown_if", value: { look: k.key, equals: true, default: k.default }, was: g.shown_if });
-        made.push({ what: `${p.id}, drawn only while ${k.key} is on`, where: "Design tab: its Shown while", ids: [["elements", p.id]] });
+        const entry = { id: p.id, path: "shown_if", value: { look: k.key, equals: true, default: k.default }, was: g.shown_if };
+        patch.push(entry);
+        made.push({ what: `${p.id}, drawn only while ${k.key} is on`, where: "Design tab: its Shown while", ids: [["elements", p.id]], bound: [entry] });
       } else {
         const texts = p.texts.filter((t) => t.opts.color.toUpperCase() === w.colour);
-        for (const t of texts) patch.push({ id: t.id, path: "opts.color", value: { look: k.key, default: k.default }, was: t.opts.color });
-        made.push({ what: `${texts.map((t) => t.id).join(", ")}: ${texts.length > 1 ? "their" : "its"} colour from ${k.key}`, where: "Design tab: Colour", ids: texts.map((t) => ["elements", t.id]) });
+        const entries = texts.map((t) => ({ id: t.id, path: "opts.color", value: { look: k.key, default: k.default }, was: t.opts.color }));
+        patch.push(...entries);
+        made.push({ what: `${texts.map((t) => t.id).join(", ")}: ${texts.length > 1 ? "their" : "its"} colour from ${k.key}`, where: "Design tab: Colour", ids: texts.map((t) => ["elements", t.id]), bound: entries });
       }
     }
     return { elements: [], counters: [], rules: [], files: [], patch, settings: rows, made };

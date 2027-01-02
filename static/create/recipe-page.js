@@ -11,7 +11,7 @@ import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSound
   EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName,
   AURA_SHAPES, AURA_WHEN, AURA_PULSES, AURA_SPINS, AURA_SIZE, AURA_OPACITY, AURA_SECONDS, AURA_STREAK, auraPicture,
   MULTI_TIERS, MULTI_TOP, MULTI_WITHIN, MULTI_SOUNDS, multiTiers, multiBurstWords,
-  SETTING_NAME, settingParts, settingWants, settingKeys, settingName } from "./recipes.js";
+  SETTING_NAME, settingParts, settingWants, settingKeys, settingName, patchHolds } from "./recipes.js";
 import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath, risingNote } from "./sounds.js";
@@ -1352,6 +1352,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const rowKeys = new Set((lookRows()?.settings ?? []).map((r) => r?.key));
     for (const m of b?.made ?? []) {
       if (m.key && !rowKeys.has(m.key)) continue;
+      if (m.bound && !m.bound.some((p) => patchHolds(d, p))) continue;
       if (m.file) {
         const bytes = fileBytes(m.file);
         if (!bytes || !anyBuild(m.file, bytes)) continue;
