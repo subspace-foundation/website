@@ -9,8 +9,10 @@
 .fd-name { font: 700 18px/1.25 var(--display); margin: 0; overflow-wrap: anywhere; }
 .fd-meta { margin: 4px 0 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 /* Who made it, linked to their profile (website#639), as the profile page links a wall author. */
-.fd-meta .fd-by { color: var(--ink); }
-.fd-meta .fd-by:hover { color: var(--signal); text-decoration: underline; }
+.fd-meta .fd-by, .fd-byline .fd-by { color: var(--ink); }
+.fd-meta .fd-by:hover, .fd-byline .fd-by:hover { color: var(--signal); text-decoration: underline; }
+/* Whose work is shown (?by=, website#641), and the way back to everyone's. */
+.fd-byline { margin: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: var(--muted); }
 .fd-badges { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .fd-badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--signal); color: var(--signal); }
 .fd-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

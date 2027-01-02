@@ -249,13 +249,17 @@ export function foundry(fetchImpl = globalThis.fetch) {
   const call = (path, opts) => api(path, opts, fetchImpl);
   const at = (fid) => `${FOUNDRY}/${encodeURIComponent(fid)}`;
   return {
-    /** A page of shared items of `kind` (a game mode, or a kind of file), newest share first:
-        { items, page, next, per_page }. `feature` filters game modes. */
-    list: ({ kind = "mode", feature = "", page = 1 } = {}) => {
-      const q = new URLSearchParams({ kind });
+    /** A page of shared items of `kind` (a game mode, or a kind of file; "" for every kind), newest
+        share first: { items, page, next, per_page }. `feature` filters game modes; `madeBy`, a
+        pilot name, keeps only that pilot's work (website#641). */
+    list: ({ kind = "mode", feature = "", page = 1, madeBy = "" } = {}) => {
+      const q = new URLSearchParams();
+      if (kind) q.set("kind", kind);
       if (feature && kind === "mode") q.set("feature", feature);
+      if (madeBy) q.set("made_by", madeBy);
       if (page > 1) q.set("page", String(page));
-      return call(`${FOUNDRY}?${q}`);
+      const s = q.toString(); // not q.size: Safari before 17 has no size, and it would drop the query
+      return call(s ? `${FOUNDRY}?${s}` : FOUNDRY);
     },
     get: (fid) => call(at(fid)),
     /** A shared file's bytes: { ok, bytes }. */

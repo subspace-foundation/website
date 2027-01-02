@@ -94,6 +94,10 @@ export function packWords(pack) {
     Every copy goes to the Armory; game modes, maps and tilesets have their own part of it. */
 export const KEEP_WORDS = Object.freeze({ mode: "Add to my game modes", map: "Add to my maps", tileset: "Add to my tilesets" });
 export const keepWords = (kind) => KEEP_WORDS[kind] || "Add to my Armory";
+/** Whether the Foundry has a card for shared item `x`: a game mode, or a kind of file it shows
+    (kindOf). Everything (website#641) lists every kind the service keeps, map objects and level
+    files too, which the Foundry has no card for: those are left out rather than drawn as game modes. */
+export const hasCard = (x) => !x.kind || x.kind === "mode" || !!kindOf(x.kind);
 
 /** The pack's page on this site. */
 export const packHref = (id) => `/packs/${encodeURIComponent(id)}/`;
@@ -141,12 +145,24 @@ export function groupParam(value) {
   if (v.startsWith("graphic:")) return v.slice("graphic:".length);
   return v === "graphic" ? "graphics" : v;
 }
-/** The Category menu's value an address's ?group= names; game modes for anything else. */
-export function valueOfGroup(param) {
+/** The Category menu's value for every kind at once (website#641): what a pilot profile's "See all
+    in the Foundry" opens, all of that pilot's work. The service lists every kind without ?kind=. */
+export const ALL_VIEW = "all";
+/** The pilot an address's ?by= names (website#641), as the service takes a maker (3 to 19
+    characters on one line), or "": the listing keeps only what that pilot made. */
+export function pilotOf(name) {
+  const s = String(name ?? "").trim();
+  const n = [...s].length;
+  return n >= 3 && n <= 19 && !/[\u0000-\u001f\u007f]/.test(s) ? s : "";
+}
+/** The Category menu's value an address's ?group= names; game modes for anything else, or
+    Everything when the address names a pilot (`by`) and no group. */
+export function valueOfGroup(param, by = "") {
   const p = String(param || "");
   if (p === "graphics") return "graphic";
   if (GRAPHIC_GROUPS.some((g) => g.id === p)) return `graphic:${p}`;
-  return ["map", "tileset", "banner", NAME_FX_VIEW].includes(p) ? p : "mode";
+  if (["map", "tileset", "banner", NAME_FX_VIEW, ALL_VIEW, "mode"].includes(p)) return p;
+  return by ? ALL_VIEW : "mode";
 }
 /** The sheet of view `v` that `sheet` names, if it is one of the view's: "" otherwise. */
 export function sheetOf(v, sheet) {
@@ -154,21 +170,25 @@ export function sheetOf(v, sheet) {
   if (!v || v.kind !== "graphic" || !SHEETS.some((x) => x.name === s)) return "";
   return !v.group || v.group.sheets.includes(s) ? s : "";
 }
-/** The filters an address's query asks for: { value, sheet }. */
+/** The filters an address's query asks for: { value, sheet, by }. */
 export function filtersOf(search) {
   let q;
   try { q = new URLSearchParams(String(search || "")); } catch { q = new URLSearchParams(); }
-  const value = valueOfGroup(q.get("group"));
-  return { value, sheet: sheetOf(viewOf(value), q.get("kind")) };
+  const by = pilotOf(q.get("by"));
+  const value = valueOfGroup(q.get("group"), by);
+  return { value, sheet: sheetOf(viewOf(value), q.get("kind")), by };
 }
 /** The address's query for the filters, keeping any other part of `base` (the address's query):
-    "" for game modes with no kind and nothing else. */
-export function searchOf(value, sheet, base = "") {
+    "" for game modes with no kind, no pilot and nothing else. With a pilot (`by`), Everything is
+    the view the address needn't name. */
+export function searchOf(value, sheet, base = "", by = "") {
   let q;
   try { q = new URLSearchParams(String(base || "")); } catch { q = new URLSearchParams(); }
   q.delete("group");
   q.delete("kind");
-  if (value && value !== "mode") q.set("group", groupParam(value));
+  q.delete("by");
+  if (by) q.set("by", by);
+  if (value && value !== (by ? ALL_VIEW : "mode")) q.set("group", groupParam(value));
   if (sheet) q.set("kind", sheet);
   const s = q.toString();
   return s ? `?${s}` : "";
@@ -178,7 +198,7 @@ export function searchOf(value, sheet, base = "") {
     "graphic:ships" → { kind: "graphic", group }; an unknown value → game modes. */
 export function viewOf(value) {
   const v = String(value || "");
-  if (v === NAME_FX_VIEW) return { kind: NAME_FX_VIEW, group: null };
+  if (v === NAME_FX_VIEW || v === ALL_VIEW) return { kind: v, group: null };
   if (v.startsWith("graphic:")) {
     const group = GRAPHIC_GROUPS.find((g) => `graphic:${g.id}` === v);
     return group ? { kind: "graphic", group } : { kind: "mode", group: null };
@@ -310,6 +330,7 @@ export function mount(doc = document, env = {}) {
   const zoomBox = $("#fd-zoom");
   const featureField = $("#fd-feature-field");
   const listHead = $("#fd-modes-h");
+  const byLine = $("#fd-byline");
   const queue = previewQueue(3);
   const tileset = standardTileset(fetchImpl);
   /** Saves `file` ({ name, bytes }) on the visitor's computer. */
@@ -358,6 +379,8 @@ export function mount(doc = document, env = {}) {
   let group = null;
   /** The graphic sheet shown (the Kind menu), or "". */
   let sheet = "";
+  /** The pilot whose work is shown (the address's ?by=, website#641), or "" for everyone's. */
+  let by = "";
   let starts = [1];
   /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
   let reads = 0;
@@ -757,7 +780,7 @@ export function mount(doc = document, env = {}) {
   }
 
   /** The view shown: what the filters say, as showPage reads it. */
-  const shownView = () => ({ kind, group, sheet, feature, kindValue, starts });
+  const shownView = () => ({ kind, group, sheet, feature, kindValue, by, starts });
   /** The view a filter change asked for while it is still being read, or null: a second change made
       meanwhile builds on it, not on the view still shown (website#456). */
   let asked = null;
@@ -780,13 +803,14 @@ export function mount(doc = document, env = {}) {
       turning = 0;
       if (kindPick) kindPick.value = kindValue;
       fillSheets(shownView());
+      fillBy(shownView());
       pick.value = feature;
       say(state, armoryMessage(r));
       return false;
     };
     const st = view.starts;
     if (view.group || (view.kind === "graphic" && view.sheet)) {
-      const r = await groupPage((p) => client.list({ kind: "graphic", page: p }), view.group, st[to - 1] || 1, PER_PAGE, view.sheet);
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p, madeBy: view.by }), view.group, st[to - 1] || 1, PER_PAGE, view.sheet);
       if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
       if (!r.ok) return failed(r);
       items = r.items;
@@ -798,22 +822,24 @@ export function mount(doc = document, env = {}) {
       items = NAME_EFFECTS.map((effect) => ({ kind: NAME_FX_VIEW, effect, pack }));
       next = null;
     } else {
-      const r = await client.list({ kind: view.kind, feature: view.feature, page: to });
+      // Everything: the service lists every kind when it is given none
+      const r = await client.list({ kind: view.kind === ALL_VIEW ? "" : view.kind, feature: view.feature, page: to, madeBy: view.by });
       if (seq !== reads) return true;
       if (!r.ok || !r.data || !Array.isArray(r.data.items)) return failed(r);
-      items = r.data.items.filter((x) => x && typeof x.fid === "string");
+      items = r.data.items.filter((x) => x && typeof x.fid === "string" && hasCard(x));
       next = r.data.next;
     }
     asked = null;
-    ({ kind, group, sheet, feature, kindValue, starts } = view);
+    ({ kind, group, sheet, feature, kindValue, by, starts } = view);
     // the filters say what is shown, also when a page turn took over from a change being read
     if (kindPick) kindPick.value = kindValue;
     fillSheets(view);
+    fillBy(view);
     pick.value = feature;
     writeAddress();
     const k = kindOf(kind);
-    if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW;
-    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : sheet ? sheetLabel(sheet) : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
+    if (featureField) featureField.hidden = !!k || kind === NAME_FX_VIEW || kind === ALL_VIEW;
+    if (listHead) listHead.textContent = kind === NAME_FX_VIEW ? "Name effects" : kind === ALL_VIEW ? "Everything" : sheet ? sheetLabel(sheet) : group ? group.many : k ? (kind === "graphic" ? "All graphics" : k.many) : "Game modes";
     page = to;
     turning = 0;
     say(state, "");
@@ -821,8 +847,9 @@ export function mount(doc = document, env = {}) {
     list.replaceChildren(...items.map(card));
     empty.hidden = items.length > 0;
     const many = sheet ? sheetLabel(sheet) : group ? group.many : "";
-    empty.textContent = many ? (next ? `No ${many.toLowerCase()} on this page: Older reads on.` : `No ${many.toLowerCase()} shared yet.`)
-      : k ? `No ${k.many.toLowerCase()} shared yet.` : feature ? "Nothing shared for this game yet." : "Nothing shared here yet.";
+    const who = by && kind !== NAME_FX_VIEW ? ` by ${by}` : "";
+    empty.textContent = many ? (next ? `No ${many.toLowerCase()} on this page: Older reads on.` : `No ${many.toLowerCase()} shared${who} yet.`)
+      : k ? `No ${k.many.toLowerCase()} shared${who} yet.` : kind === "mode" && feature ? `Nothing shared${who} for this game yet.` : `Nothing shared${who} here yet.`;
     newer.hidden = page <= 1;
     older.hidden = !next;
     pageWords.textContent = page > 1 || next ? `Page ${page}` : "";
@@ -876,11 +903,27 @@ export function mount(doc = document, env = {}) {
     if (sheetField) sheetField.hidden = v.kind !== "graphic" || (!!v.group && v.group.sheets.length < 2);
   }
 
-  /** Puts the filters in the address (?group= and ?kind=), keeping its other parts and #item=. */
+  /** The line that says whose work is shown (website#641), with a way back to everyone's; hidden
+      for everyone's, and for name effects, which come with the Name Effects pack, not from pilots. */
+  function fillBy(v) {
+    if (!byLine) return;
+    byLine.hidden = !v.by || v.kind === NAME_FX_VIEW;
+    if (byLine.hidden) { byLine.replaceChildren(); return; }
+    const all = button("Show everyone's", "btn btn-text btn-sm");
+    // the button goes with the line: focus moves to the Category menu, not to the page's body
+    all.addEventListener("click", async () => {
+      if ((await showPage(1, { ...latestView(), by: "", starts: [1] })) && byLine.hidden) kindPick?.focus?.();
+    });
+    const words = el("span");
+    words.append("Only what ", pilotLink(v.by), " shared.");
+    byLine.replaceChildren(words, all);
+  }
+
+  /** Puts the filters in the address (?by=, ?group= and ?kind=), keeping its other parts and #item=. */
   function writeAddress() {
     const h = env.history || globalThis.history;
     if (!h || !h.replaceState || typeof loc.pathname !== "string") return;
-    const want = loc.pathname + searchOf(kindValue, sheet, loc.search) + (loc.hash || "");
+    const want = loc.pathname + searchOf(kindValue, sheet, loc.search, by) + (loc.hash || "");
     if (want !== loc.pathname + (loc.search || "") + (loc.hash || "")) h.replaceState(null, "", want);
   }
   /** A page turn: ignored while the last one is still being read. */
@@ -899,13 +942,14 @@ export function mount(doc = document, env = {}) {
     });
   }
 
-  // the view the address asks for (?group= and ?kind=)
+  // the view the address asks for (?by=, ?group= and ?kind=)
   {
     const f = filtersOf(loc.search);
     const v = viewOf(f.value);
     ({ kind, group } = v);
     kindValue = f.value;
     sheet = f.sheet;
+    by = f.by;
     if (kindPick) kindPick.value = kindValue;
     fillSheets(shownView());
   }

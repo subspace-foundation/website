@@ -4,7 +4,8 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS } from "../../static/foundry.js";
+import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS, ALL_VIEW, pilotOf, hasCard } from "../../static/foundry.js";
+import { foundry } from "../../static/armory-api.js";
 import { SPRITES, layoutOf, framePlan, frameAt, fitFrame, keyBlack, showIcon, play, stop, iconOf, FRAME_MS } from "../../static/sprites.js";
 import { SHEETS } from "../../static/sheet-preview.js";
 
@@ -110,18 +111,18 @@ test("every stock sheet has Dare's name for it", () => {
 });
 
 test("the address keeps the Category (?group=) and the Kind (?kind=), and only sensible pairs", () => {
-  for (const v of ["mode", "map", "tileset", "banner", "namefx", "graphic", ...GRAPHIC_GROUPS.map((g) => `graphic:${g.id}`)]) {
+  for (const v of ["all", "mode", "map", "tileset", "banner", "namefx", "graphic", ...GRAPHIC_GROUPS.map((g) => `graphic:${g.id}`)]) {
     assert.equal(valueOfGroup(groupParam(v)), v, v);
   }
   assert.equal(groupParam("graphic:weapons"), "weapons");
   assert.equal(groupParam("graphic"), "graphics");
   assert.equal(valueOfGroup("nonsense"), "mode");
-  assert.deepEqual(filtersOf("?group=weapons&kind=bombs"), { value: "graphic:weapons", sheet: "bombs" });
-  assert.deepEqual(filtersOf("?group=graphics&kind=warp"), { value: "graphic", sheet: "warp" });
-  assert.deepEqual(filtersOf("?group=ships&kind=bombs"), { value: "graphic:ships", sheet: "" }, "bombs aren't ships");
-  assert.deepEqual(filtersOf("?group=map&kind=bombs"), { value: "map", sheet: "" });
-  assert.deepEqual(filtersOf("?kind=newsheet&group=graphics"), { value: "graphic", sheet: "" });
-  assert.deepEqual(filtersOf(""), { value: "mode", sheet: "" });
+  assert.deepEqual(filtersOf("?group=weapons&kind=bombs"), { value: "graphic:weapons", sheet: "bombs", by: "" });
+  assert.deepEqual(filtersOf("?group=graphics&kind=warp"), { value: "graphic", sheet: "warp", by: "" });
+  assert.deepEqual(filtersOf("?group=ships&kind=bombs"), { value: "graphic:ships", sheet: "", by: "" }, "bombs aren't ships");
+  assert.deepEqual(filtersOf("?group=map&kind=bombs"), { value: "map", sheet: "", by: "" });
+  assert.deepEqual(filtersOf("?kind=newsheet&group=graphics"), { value: "graphic", sheet: "", by: "" });
+  assert.deepEqual(filtersOf(""), { value: "mode", sheet: "", by: "" });
   assert.equal(searchOf("graphic:weapons", "bombs"), "?group=weapons&kind=bombs");
   assert.equal(searchOf("mode", ""), "");
   assert.equal(searchOf("banner", ""), "?group=banner");
@@ -176,11 +177,11 @@ function page() {
       mk("p", { id: "fd-msg" }),
       mk("section", { id: "fd-one", hidden: true }, [mk("ul", { id: "fd-item" })]),
       mk("h2", { id: "fd-modes-h" }), mk("span", { id: "fd-page-words" }),
-      mk("select", { id: "fd-kind" }, ["mode", "map", "tileset", ...GRAPHIC_GROUPS.map((g) => `graphic:${g.id}`), "graphic", "banner", "namefx"].map((v) => Object.assign(new El("option", doc), { value: v }))),
+      mk("select", { id: "fd-kind" }, ["all", "mode", "map", "tileset", ...GRAPHIC_GROUPS.map((g) => `graphic:${g.id}`), "graphic", "banner", "namefx"].map((v) => Object.assign(new El("option", doc), { value: v }))),
       mk("div", { id: "fd-sheet-field", hidden: true }, [mk("select", { id: "fd-sheet" })]),
       mk("div", { id: "fd-feature-field" }),
       mk("select", { id: "fd-feature" }, [Object.assign(new El("option", doc), { value: "", _text: "Every game mode" })]),
-      mk("p", { id: "fd-empty", hidden: true }), mk("ul", { id: "fd-list" }),
+      mk("p", { id: "fd-byline", hidden: true }), mk("p", { id: "fd-empty", hidden: true }), mk("ul", { id: "fd-list" }),
       mk("button", { id: "fd-newer", hidden: true }), mk("button", { id: "fd-older", hidden: true }),
     ]),
     zoom,
@@ -201,9 +202,11 @@ async function open(items, { search = "", signedIn = false, reduce = true, keep 
     if (path === "/features/features.json") return answer(200, { features: [] });
     if (path === "/api/me") return signedIn ? answer(200, { id: 1, names: [{ name: "Nova" }] }) : answer(401, { error: { code: "not_signed_in", message: "" } });
     if (path === "/api/me/zones") return answer(200, { zones: [] });
-    if (path.startsWith("/api/foundry?")) {
-      const q = new URLSearchParams(path.split("?")[1]);
-      return answer(200, { items: q.get("kind") === "graphic" ? items : [], page: 1, next: null });
+    if (path === "/api/foundry" || path.startsWith("/api/foundry?")) {
+      // graphics for ?kind=graphic, or for every kind (none given); ?made_by= keeps one pilot's
+      const q = new URLSearchParams(path.split("?")[1] || "");
+      const mine = (x) => !q.has("made_by") || x.made_by === q.get("made_by");
+      return answer(200, { items: q.get("kind") === "graphic" || !q.has("kind") ? items.filter(mine) : [], page: 1, next: null });
     }
     if (/^\/api\/foundry\/[^/]+\/file$/.test(path)) return file === 200 ? answer(200, null, PNG) : answer(file, { error: { code: "not_found", message: "" } });
     const kept = /^\/api\/foundry\/([^/]+)\/keep$/.exec(path);
@@ -473,4 +476,94 @@ test("a file card's successful keep moves focus to its note only from where the 
     const want = how === "moved" ? download : card.querySelector(".fd-have");
     assert.equal(p.root.doc.activeElement, want, how);
   }
+});
+
+/* ---------------------------------------------------------------- one pilot's work (?by=, website#641) */
+
+test("the address's ?by= names a pilot, as the service takes one; with it, Everything is the view it needn't name", () => {
+  assert.equal(pilotOf(" Lyra "), "Lyra");
+  assert.equal(pilotOf("Ace Pilot"), "Ace Pilot");
+  for (const bad of ["", "Ly", "x".repeat(20), "Ly\nra", null, undefined]) assert.equal(pilotOf(bad), "", String(bad));
+  assert.equal(pilotOf("x".repeat(19)), "x".repeat(19));
+  assert.deepEqual(filtersOf("?by=Lyra"), { value: ALL_VIEW, sheet: "", by: "Lyra" });
+  assert.deepEqual(filtersOf("?by=Lyra&group=map"), { value: "map", sheet: "", by: "Lyra" });
+  assert.deepEqual(filtersOf("?by=Lyra&group=mode"), { value: "mode", sheet: "", by: "Lyra" });
+  assert.deepEqual(filtersOf("?by=L"), { value: "mode", sheet: "", by: "" }, "not a pilot name: everyone's game modes");
+  assert.deepEqual(filtersOf("?group=all"), { value: ALL_VIEW, sheet: "", by: "" });
+  assert.equal(searchOf(ALL_VIEW, "", "", "Lyra"), "?by=Lyra");
+  assert.equal(searchOf("mode", "", "", "Lyra"), "?by=Lyra&group=mode");
+  assert.equal(searchOf("graphic:weapons", "bombs", "?by=Old&x=1", "Ace Pilot"), "?x=1&by=Ace+Pilot&group=weapons&kind=bombs");
+  assert.equal(searchOf(ALL_VIEW, "", "?by=Lyra"), "?group=all", "everyone's again: the pilot leaves the address");
+  assert.equal(searchOf("mode", "", "?by=Lyra"), "");
+});
+
+test("?by= shows everything that pilot shared, says whose it is, and keeps it in the address", async () => {
+  const p = await open([GFX("b1", "bombs"), GFX("v1", "ship1", { made_by: "Vega" })], { search: "?by=Lyra" });
+  assert.ok(p.calls.includes("/api/foundry?made_by=Lyra"), "every kind, only Lyra's");
+  assert.deepEqual(p.names(), ["G b1"]);
+  assert.equal(p.root.querySelector("#fd-kind").value, ALL_VIEW);
+  assert.equal(p.root.querySelector("#fd-modes-h")._text, "Everything");
+  assert.equal(p.root.querySelector("#fd-feature-field").hidden, true, "the bundle filter is for game modes");
+  const line = p.root.querySelector("#fd-byline");
+  assert.equal(line.hidden, false);
+  assert.equal(line.textContent, "Only what Lyra shared.Show everyone's");
+  const who = line.querySelector(".fd-by");
+  assert.equal(who.href, "/pilot/?name=Lyra");
+  assert.equal(who.children[0].tagName, "BDI");
+  assert.equal(p.location.search, "?by=Lyra", "nothing to put right");
+  // another Category keeps the pilot, in the address too, so a reload shows the same
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "graphic:weapons";
+  await kind.fire("change");
+  await settle();
+  assert.ok(p.calls.includes("/api/foundry?kind=graphic&made_by=Lyra"));
+  assert.equal(p.location.search, "?by=Lyra&group=weapons");
+  const again = await open([GFX("b1", "bombs"), GFX("b2", "bombs", { made_by: "Vega" })], { search: p.location.search });
+  assert.equal(again.root.querySelector("#fd-kind").value, "graphic:weapons");
+  assert.deepEqual(again.names(), ["G b1"], "after a reload, still only Lyra's");
+  assert.equal(again.root.querySelector("#fd-byline").hidden, false);
+});
+
+test("Show everyone's drops the pilot, from the list and the address", async () => {
+  const p = await open([GFX("b1", "bombs"), GFX("v1", "ship1", { made_by: "Vega" })], { search: "?by=Lyra&group=graphics" });
+  assert.deepEqual(p.names(), ["G b1"]);
+  await p.root.querySelector("#fd-byline").button("Show everyone's").click();
+  await settle();
+  assert.ok(p.calls.includes("/api/foundry?kind=graphic"));
+  assert.deepEqual(p.names(), ["G b1", "G v1"]);
+  assert.equal(p.root.querySelector("#fd-byline").hidden, true);
+  assert.equal(p.location.search, "?group=graphics");
+  assert.equal(p.root.doc.activeElement, p.root.querySelector("#fd-kind"), "focus goes to the Category menu, not the page's body");
+});
+
+test("a pilot with nothing here says so; name effects aren't pilots' work, so no pilot line there", async () => {
+  const p = await open([GFX("v1", "ship1", { made_by: "Vega" })], { search: "?by=Lyra&group=graphics" });
+  assert.equal(p.root.querySelector("#fd-empty")._text, "No graphics shared by Lyra yet.");
+  const fx = await open([], { search: "?by=Lyra&group=namefx" });
+  assert.equal(fx.root.querySelector("#fd-byline").hidden, true);
+  assert.equal(fx.location.search, "?by=Lyra&group=namefx", "the pilot stays for the next Category");
+});
+
+test("the listing's query is kept on a browser without URLSearchParams' size (Safari before 17)", async () => {
+  const proto = URLSearchParams.prototype;
+  const had = Object.getOwnPropertyDescriptor(proto, "size");
+  Object.defineProperty(proto, "size", { configurable: true, get: () => undefined });
+  try {
+    const paths = [];
+    const client = foundry(async (path) => { paths.push(path); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ items: [], page: 1, next: null }) }; });
+    await client.list({ kind: "map", page: 2, madeBy: "Lyra" });
+    await client.list({ kind: "", madeBy: "Lyra" });
+    await client.list({ kind: "" });
+    assert.deepEqual(paths, ["/api/foundry?kind=map&made_by=Lyra&page=2", "/api/foundry?made_by=Lyra", "/api/foundry"]);
+  } finally {
+    if (had) Object.defineProperty(proto, "size", had); else delete proto.size;
+  }
+});
+
+test("Everything leaves out kinds the Foundry has no card for (map objects, level files)", async () => {
+  const p = await open([GFX("b1", "bombs"), { ...GFX("o1", ""), kind: "mapobject", name: "Rock" }, { ...GFX("l1", ""), kind: "lvz", name: "Lights" }], { search: "?by=Lyra" });
+  assert.deepEqual(p.names(), ["G b1"]);
+  assert.equal(p.root.querySelector("#fd-list").button("Add to my game modes"), null, "nothing drawn as a game mode");
+  assert.ok(hasCard({ kind: "mode" }) && hasCard({ kind: "map" }) && hasCard({}));
+  assert.ok(!hasCard({ kind: "mapobject" }) && !hasCard({ kind: "lvz" }));
 });

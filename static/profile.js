@@ -25,6 +25,8 @@ const isolate = (s) => `\u2068${s}\u2069`;
 export const BIO_MAX = 280;
 export const WALL_MAX = 300;
 const FOUNDRY_PAGE = "/foundry/";
+/** The Foundry showing only what pilot `name` shared (its ?by=, website#641). */
+export const foundryBy = (name) => `${FOUNDRY_PAGE}?by=${encodeURIComponent(name)}`;
 
 /** The pilot name the address's query names (`?name=<name>`), or "": 1 to 64 characters on one
     line (the service says whether anyone holds it). */
@@ -204,6 +206,11 @@ export function mount(doc = document, env = {}) {
     contribPage = r.data.next || 0;
     $("#pp-contrib-more").hidden = !contribPage;
     $("#pp-contrib-none").hidden = list.children.length > 0;
+    // all of it on the Foundry, as Dare's profile has it (website#641); the listing gives no
+    // count, so none is shown rather than one guessed from pages
+    const all = $("#pp-contrib-all");
+    all.href = foundryBy(p.name);
+    all.hidden = list.children.length === 0;
   }
 
   async function drawFile(icon, card, it) {

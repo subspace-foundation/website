@@ -2,7 +2,7 @@
 // against a stubbed site service (site-service docs/api.md, "Pilot profiles"). Run: node --test tests/account/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mount, nameFrom, sinceWords, postOf, kindWords, failWords } from "../../static/profile.js";
+import { mount, nameFrom, sinceWords, postOf, kindWords, failWords, foundryBy } from "../../static/profile.js";
 import { openPilot, routes, settle } from "./pilot-dom.mjs";
 
 const SINCE = Date.UTC(2026, 4, 9) / 1000;
@@ -271,6 +271,11 @@ test("Foundry work and arenas, from the public listings, as the pilot chose", as
   const { $ } = await openPilot(mount, f, "?name=Nova");
   const tiles = $("#pp-contrib-list").children;
   assert.equal(tiles[0].querySelector("a").href, "/foundry/#item=f1");
+  // all of it on the Foundry, by this pilot (website#641)
+  const all = $("#pp-contrib-all");
+  assert.equal(all.hidden, false);
+  assert.equal(all.href, "/foundry/?by=Nova");
+  assert.equal(all.textContent, "See all in the Foundry");
   await $("#pp-contrib-more").click();
   await settle();
   assert.equal($("#pp-contrib-list").children.length, 2);
@@ -498,4 +503,18 @@ test("Ctrl/Cmd+Enter doesn't send while a message is being sent", async () => {
   rf.button("Reply").disabled = false;
   await rf.querySelector("textarea").fire("keydown", { key: "Enter", metaKey: true });
   assert.equal(replies, 1);
+});
+
+test("See all in the Foundry: the name encoded, and no link while nothing is shared (website#641)", async () => {
+  const name = "Ace & Co";
+  const f = site(profile({ name }), {
+    more: { [`GET /api/foundry?made_by=${encodeURIComponent(name)}&page=1`]: [200, { items: [{ fid: "f1", kind: "map", name: "Pit" }], page: 1, next: null }] },
+  });
+  const { $ } = await openPilot(mount, f, `?name=${encodeURIComponent(name)}`);
+  assert.equal($("#pp-contrib-all").href, "/foundry/?by=Ace%20%26%20Co");
+  assert.equal(foundryBy("Nova"), "/foundry/?by=Nova");
+  const none = site(profile());
+  const p = await openPilot(mount, none, "?name=Nova");
+  assert.equal(p.$("#pp-contrib-none").hidden, false);
+  assert.equal(p.$("#pp-contrib-all").hidden, true, "no link to an empty list");
 });
