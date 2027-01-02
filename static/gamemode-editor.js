@@ -146,6 +146,25 @@ export function armoryProblem(mode, limits = LIMITS) {
   return p ? p.replace(/^./, (c) => c.toLowerCase()) : "";
 }
 
+/** Writes mode `m`'s link to the Armory (armory, saved, maker) into the mode kept in `storage`
+    with its id, and nothing else: every other kept entry, and that mode's other parts, are written
+    back as they were (website#661). A mode not kept there, or a list that can't be read, writes
+    nothing. False when nothing was written. */
+export function keepLink(storage, m) {
+  let list;
+  try { list = JSON.parse(storage.getItem(STORE_KEY)); } catch { return false; }
+  if (!Array.isArray(list) || !m) return false;
+  const kept = list.find((x) => x && typeof x === "object" && x.id === m.id);
+  if (!kept) return false;
+  const link = linkOf(m);
+  let changed = false;
+  for (const k of ["armory", "saved", "maker"]) {
+    if (link[k] !== undefined ? kept[k] !== link[k] : k in kept) { changed = true; if (link[k] !== undefined) kept[k] = link[k]; else delete kept[k]; }
+  }
+  if (!changed) return false;
+  try { storage.setItem(STORE_KEY, JSON.stringify(list)); return true; } catch { return false; }
+}
+
 /** Keeps `modes` in `storage`, then `other` (the entries readModes couldn't use) as they were; false
     when the browser refuses (full, or private browsing). */
 export function saveModes(storage, modes, other = []) {
@@ -278,10 +297,12 @@ export function showGameModeEditor(box, ctx) {
   }
 
   // ---- keeping the modes (this browser) ---------------------------------------------------------
-  function keep() {
+  /** Keeps the modes in this browser. `learned`: a mode whose Armory answer this is; an editor a
+      newer one replaced keeps only that mode's link (website#661), for the newer one to read. */
+  function keep(learned = null) {
     const m = current();
     if (m) m.data = st.data;
-    if (me !== shown) return; // a newer editor keeps them now
+    if (me !== shown) { if (learned && st.readable) keepLink(storage, learned); return; } // a newer editor keeps them now
     if (!st.readable) { say("Not kept: the game modes this browser keeps couldn't be read, so they aren't written over. Your changes are still here until you leave.", "err"); return; }
     if (!saveModes(storage, st.modes, st.other)) say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err");
   }
@@ -360,7 +381,7 @@ export function showGameModeEditor(box, ctx) {
     m.armory = r.data.id;
     m.saved = sent;
     st.armory.items = [r.data, ...st.armory.items.filter((x) => x.id !== r.data.id)];
-    keep();
+    keep(m);
     if (anew) say(anew, "info");
     else if (!quiet) say(`Saved ${mode.name} to your Armory.`, "ok");
     return true;
@@ -409,37 +430,39 @@ export function showGameModeEditor(box, ctx) {
 
   /** Opens Armory item `id` here, as the Armory has it now (`item`: the item already read, from an
       Armory link). The browser's copy linked to it takes the Armory's answers, unless it has
-      changes of its own not saved there yet; without a copy, a new one is kept. */
+      changes of its own not saved there yet; without a copy, a new one is kept. It answers after
+      the Armory does, so it redraws as the other Armory answers do: not over a rename or delete
+      box being answered (website#661), which redraws when it is. */
   async function openFromArmory(id, item) {
     const full = () => !linkedTo(id) && st.modes.length >= MAX_MODES;
-    if (full()) { render(); say(`This browser keeps ${MAX_MODES} game modes; delete one to open another from your Armory.`, "err"); return; }
+    if (full()) { redraw(); say(`This browser keeps ${MAX_MODES} game modes; delete one to open another from your Armory.`, "err"); return; }
     let data = item;
     if (!data || !data.mode) {
       say("Reading the game mode from your Armory…", "info");
       const r = await ctx.armory.load(id);
       const had = linkedTo(id);
-      if (!r || !r.ok) { if (had) { open(had.id); render(); } else render(); say(armoryMessage(r || {}), "err"); return; }
+      if (!r || !r.ok) { if (had) { open(had.id); redraw(); } else redraw(); say(armoryMessage(r || {}), "err"); return; }
       data = r.data;
       // the browser's modes, as they are now: the same item picked twice while it was read is
       // linked once, the second time to the copy the first made
-      if (full()) { render(); say(`This browser keeps ${MAX_MODES} game modes; delete one to open another from your Armory.`, "err"); return; }
+      if (full()) { redraw(); say(`This browser keeps ${MAX_MODES} game modes; delete one to open another from your Armory.`, "err"); return; }
     }
     const have = linkedTo(id);
     const mode = data && data.mode && typeof data.mode === "object" ? data.mode : null;
-    if (!mode) { render(); say(armoryMessage({}), "err"); return; }
-    if (!isEditorMode(mode)) { render(); say(`${String(mode.name || "That mode")} is set up in the game mode wizard, not the editor.`, "err"); return; }
+    if (!mode) { redraw(); say(armoryMessage({}), "err"); return; }
+    if (!isEditorMode(mode)) { redraw(); say(`${String(mode.name || "That mode")} is set up in the game mode wizard, not the editor.`, "err"); return; }
     const name = cleanName(mode.name) || "Game mode";
     const answers = normalise(fromSettings(mode.settings));
     const maker = typeof mode.made_by === "string" && mode.made_by ? mode.made_by : "";
     if (have) {
       if (have.saved !== signature(have.name, have.data)) {
-        open(have.id); render();
+        open(have.id); redraw();
         say(`${have.name} has changes in this browser not saved to your Armory yet: Save to my Armory keeps them there.`, "info");
         return;
       }
       Object.assign(have, { name, data: answers, saved: signature(name, answers) });
       if (maker) have.maker = maker;
-      open(have.id); keep(); render();
+      open(have.id); keep(have); redraw();
       say(`Opened ${name} from your Armory.`, "ok");
       return;
     }
@@ -447,7 +470,7 @@ export function showGameModeEditor(box, ctx) {
     if (maker) m.maker = maker;
     m.saved = signature(m.name, m.data);
     st.modes = [m, ...st.modes];
-    open(m.id); keep(); render();
+    open(m.id); keep(); redraw();
     say(`Opened ${m.name} from your Armory.`, "ok");
   }
   function open(id) {
