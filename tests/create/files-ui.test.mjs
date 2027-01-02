@@ -290,6 +290,8 @@ test("the rules that act on a turned layer become handlers in its Lua, and leave
   assert.match(t.lua, /every\[1\] = every\[1\] \+ dt\n\s+if every\[1\] >= 2 then\n\s+every\[1\] = every\[1\] - 2\n\s+-- rule “clock”\n\s+show\('title', nil, 'keep'\)/);
   assert.doesNotMatch(t.lua, /design\.on\('every\.2'/, "the clock runs it, as the runtime does");
   assert.match(t.lua, /design\.on\('death', function\(ev\)\n\s+-- My death ends my kill chains/, "a death ends the Lua's kill chains too");
+  assert.match(t.lua, /design\.on\('arena_enter', function\(ev\)\n\s+-- Entering an arena ends my kill chains, as in the runtime \(1\.11\.1\)\.\n\s+for k in pairs\(chains\) do if string\.sub\(k, 1, 10\) == 'kill\.mine\|' then chains\[k\] = nil end end\n\s+end\)/,
+    "entering an arena ends them too");
   assert.doesNotMatch(t.lua, /'other'/, "rules on elements that stay are the design's");
 });
 

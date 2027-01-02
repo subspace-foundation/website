@@ -184,6 +184,14 @@ class DesignerRuntime(unittest.TestCase):
         # all are empty whatever order they're filled in; {chain} is the count that showed it.
         self.assertTrue(any('"[|B|2]"' in h for h in hud), text)
 
+    def test_entering_an_arena_ends_my_kill_chains_but_not_my_deaths(self):
+        text = self.run_pack("arena_chains", "--duration", "1")
+        sounds = re.findall(r"plays sounds/(\w+)\.wav", text)
+        # Two deaths, then kills 1 and 2 in a row; entering an arena ends the kill chain, so the
+        # kill just after counts 1 (c1, not c3). My deaths in a row go on: the third is d3.
+        self.assertEqual(sounds, ["d1", "d2", "c1", "c2", "c1", "d3"], text)
+        self.assertIn("arena change", text)
+
     def effect_frames(self, text):
         """Each frame's texts as the effects pack prints them: a line each, then the frame's count."""
         frames, cur = [], []
@@ -394,6 +402,17 @@ class DesignerRuntime(unittest.TestCase):
         self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#3"}', seen)
         self.assertNotIn('key="combo#4"', seen)
         self.assertNotIn("4 in a row", seen)
+        self.assertEqual(before, after)
+
+    def test_a_chain_banner_turned_into_lua_ends_its_chain_on_entering_an_arena(self):
+        before, after = self.stepped("turn_arena_chain_before"), self.stepped("turn_arena_chain_after")
+        seen = "\n".join(before)
+        # Kills 1 and 2 in a row (DOUBLE); entering an arena ends the chain, so kills 3 and 4,
+        # 0.6 and 0.8 s after kill 2, are 1 and 2 in a row again (DOUBLE), never 3 or 4.
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#1"}', seen)
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#2"}', seen)
+        self.assertNotIn('key="combo#3"', seen)
+        self.assertNotIn("TRIPLE", seen)
         self.assertEqual(before, after)
 
     def test_a_layer_of_more_shown_elements_than_a_function_has_locals_for_turned_into_lua_draws_the_same(self):

@@ -826,11 +826,15 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     for (const t of turned) if (!moments.includes(t.r.when) && !String(t.r.when).startsWith("every.")) moments.push(t.r.when);
     const killChains = chained.some((t) => t.r.when === "kill.mine");
     if (killChains && !moments.includes("death")) moments.push("death");
+    if (killChains && !moments.includes("arena_enter")) moments.push("arena_enter");
     for (const m of moments) {
       const here = turned.filter((t) => t.r.when === m);
       out.push(`  design.on(${luaValue(m)}, function(ev)`);
       if (m === "death" && killChains) out.push(
         `    -- My death ends my kill chains, as in the runtime.`,
+        `    for k in pairs(chains) do if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end end`);
+      if (m === "arena_enter" && killChains) out.push(
+        `    -- Entering an arena ends my kill chains, as in the runtime (1.11.1).`,
         `    for k in pairs(chains) do if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end end`);
       const secs = [...new Set(here.filter((t) => typeof t.r.within === "number" && t.r.within > 0).map((t) => t.r.within))];
       for (const s of secs) out.push(`    count(${luaValue(m)}, ${num(s)})`);

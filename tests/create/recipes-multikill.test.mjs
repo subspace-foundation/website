@@ -125,7 +125,7 @@ test("every answer makes a design the editor, design.lua and the runtime take as
     const paths = parts.files.map((f) => f.path);
     assert.deepEqual(ruleProblems(design, { paths, sounds: paths }), [], JSON.stringify(change));
     assert.deepEqual(elementProblems(design), {}, JSON.stringify(change));
-    assert.equal(runtimeNeeded(design), "1.8.0", "a panel group; counting in a row is older");
+    assert.equal(runtimeNeeded(design), "1.11.1", "counting my kills in a row ends on entering an arena from 1.11.1");
     const read = readDesign(writeDesign(withPack(design, "my.multikill")));
     assert.ok(read.ok, read.message);
     assert.deepEqual(read.design, design, "it reads back as written");

@@ -32,7 +32,7 @@ test("adding an effect is one undo step, and the zone's settings follow the list
   $("n-add").click();
   assert.equal(ed.design.name_effects.length, 1);
   assert.equal(ed.design.name_effects[0].name, "Embers");
-  assert.equal(ed.design.runtime, "1.11.0", "the design moves to the runtime that draws them");
+  assert.equal(ed.design.runtime, "1.11.1", "the design moves to the runtime that draws them");
   assert.match($("n-row-1").textContent, /Embers.*id 1 · 8 particles/);
   assert.match($("n-count").textContent, /^8 of 24 particles alive on a name/);
   assert.match($("n-config").value, /\[NameEffects\]\nPack = myzone\.fx\nEffect1 = Embers\nFree = 1\n/);

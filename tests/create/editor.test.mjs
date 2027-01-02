@@ -42,8 +42,22 @@ test("a group the player moves, put in a group, hands its panel to the new group
   assert.deepEqual(ed.element(inner).panel, { w: 40, h: 10 });
 });
 
+test("counting my kills in a row needs 1.11.1, which ends the count on entering an arena; other chains don't", () => {
+  const rules = (...rs) => ({ ...blank(), rules: rs.map((r, i) => ({ id: `r${i}`, actions: [], ...r })) });
+  assert.equal(runtimeNeeded(rules({ when: "kill.mine", within: 3, cond: { chain_is: 2 } })), "1.11.1");
+  assert.equal(runtimeNeeded(rules({ when: "streak" }, { when: "kill.mine", within: 0.5 })), "1.11.1");
+  assert.equal(runtimeNeeded(rules({ when: "kill.mine" })), null, "my kills, not in a row");
+  assert.equal(runtimeNeeded(rules({ when: "kill", within: 3 })), null, "every pilot's kills in a row go on across arenas");
+  assert.equal(runtimeNeeded(rules({ when: "death", within: 3 })), null, "so do my deaths in a row");
+  assert.equal(runtimeNeeded(rules({ when: "kill.mine", within: 0 })), null, "no gap: not in a row");
+  const ed = new Editor({ ...blank(), runtime: "1.9.0" });
+  ed.addRule({ id: "r", when: "kill.mine", within: 2, actions: [] });
+  ed.addAction(0, { act: "sound", asset: "sounds/a.wav" });
+  assert.equal(ed.design.runtime, RUNTIME_VERSION, "a design that starts counting my kills in a row moves to it");
+});
+
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.11.0");
+  assert.equal(RUNTIME_VERSION, "1.11.1");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });

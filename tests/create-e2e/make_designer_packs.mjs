@@ -315,6 +315,34 @@ end
 `,
     sounds: ["sounds/c1.wav", "sounds/c2.wav", "sounds/c3.wav"],
   },
+  // Entering an arena ends my kill chains (website#646), as my death does, but not my deaths in
+  // a row. Kills 2 and 3 are 1 tick apart either side of the change; the deaths' gap is 5 ticks.
+  arena_chains: {
+    design: design({
+      elements: [],
+      rules: [
+        ...[1, 2, 3].map((n) => ({ id: `c${n}`, when: "kill.mine", within: 0.5, cond: { chain_is: n },
+          actions: [{ act: "sound", asset: `sounds/c${n}.wav` }] })),
+        ...[1, 2, 3].map((n) => ({ id: `d${n}`, when: "death", within: 2, cond: { chain_is: n },
+          actions: [{ act: "sound", asset: `sounds/d${n}.wav` }] })),
+      ],
+    }),
+    main: `${MAIN_LUA_STUB}
+local tick = 0
+local function kill(k) design.fire('kill', { killer = { pid = 0 }, killed = { pid = k } }) end
+local function die() design.fire('kill', { killer = { pid = 9 }, killed = { pid = 0 } }) end
+local function arena() print('arena change'); design.on_arena_leave(); design.on_arena_enter('Next') end
+local plan = { [1] = die, [2] = die, [3] = function() kill(1) end, [4] = function() kill(2) end,
+  [5] = arena, [6] = function() kill(3) end, [7] = die }
+
+function on_tick(dt)
+  tick = tick + 1
+  design.on_tick(0.125)
+  if plan[tick] then plan[tick]() end
+end
+`,
+    sounds: ["sounds/c1.wav", "sounds/c2.wav", "sounds/c3.wav", "sounds/d1.wav", "sounds/d2.wav", "sounds/d3.wav"],
+  },
   // Outline, shadow and shake, drawn with ordinary text calls beneath the text.
   effects: {
     design: effectsDesign(),
@@ -720,6 +748,22 @@ const CHAIN = drivenCase(design({
   [24] = function() kill(6) end,`);
 PACKS.turn_chain_before = CHAIN.before;
 PACKS.turn_chain_after = CHAIN.after;
+// The same banner across an arena change (website#646): entering an arena ends the chain, in the
+// runtime and in the turned Lua, which counts on its own.
+const ARENA_CHAIN = drivenCase(design({
+  chain_titles: { 2: "DOUBLE", 3: "TRIPLE" },
+  elements: [
+    { id: "combo", kind: "text", anchor: "center", text: "{chain} in a row: {chain.title}", visible: "shown", life: 0.5, fade: 0.2 },
+    { id: "kept", kind: "text", anchor: "top", y: 10, text: "Kept" },
+  ],
+  rules: [{ id: "combo", when: "kill.mine", within: 1, cond: { chain_at_least: 2 }, actions: [{ act: "show", target: "combo" }] }],
+}), "hud", `  [2] = function() kill(1) end,
+  [4] = function() kill(2) end,
+  [9] = function() design.on_arena_leave(); design.on_arena_enter('Next') end,
+  [10] = function() kill(3) end,
+  [12] = function() kill(4) end,`);
+PACKS.turn_arena_chain_before = ARENA_CHAIN.before;
+PACKS.turn_arena_chain_after = ARENA_CHAIN.after;
 // More shown elements than a Lua function may hold locals for (200), had each kept one at the
 // top of the hook.
 const MANY = Array.from({ length: 210 }, (_, i) => ({ id: `m${i}`, kind: "text", anchor: "top-left", x: 10 * i, y: 10, text: `m${i}`, visible: "shown" }));

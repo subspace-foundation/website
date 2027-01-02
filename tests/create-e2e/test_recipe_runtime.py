@@ -397,7 +397,7 @@ class RecipeRuntime(unittest.TestCase):
         self.assertEqual(len(re.findall(r"bursts 24 squares at \(8192, 8192\)", text)), 2, text)  # 4, and 5 in a row
         self.assertEqual(len(re.findall(r"bursts \d+ squares", text)), 3, text)
 
-    def test_multi_kill_goes_when_i_change_arenas_and_a_kill_there_counts_on(self):
+    def test_multi_kill_goes_when_i_change_arenas_and_the_count_starts_again(self):
         text = self.run_pack("multi-arena", "--duration", "4")
         seen = self.banners(text)
         self.assertEqual([b for _, b in seen], [
@@ -405,12 +405,14 @@ class RecipeRuntime(unittest.TestCase):
             [("DOUBLE KILL", 1.0), ("2 IN A ROW", 0.85)],
             [("DOUBLE KILL", 0.0), ("2 IN A ROW", 0.0)],  # hidden as I enter, long before its 3 s
             [],
-            [("TRIPLE KILL", 1.0), ("3 IN A ROW", 0.85)],
+            # The kill at 2.5 s is the first in the new arena, though 1.5 s after the last: no
+            # banner until the second, at 3 s, is DOUBLE again (not TRIPLE).
+            [("DOUBLE KILL", 1.0), ("2 IN A ROW", 0.85)],
         ], text)
         t = [t for t, _ in seen]
         change = float(re.search(r"\[\s*([\d.]+)s\] prints: arena change", text).group(1))
         self.assertTrue(change <= t[2] < change + 0.15, (change, t))
-        self.assertTrue(2.5 <= t[4] < 2.7, t)
+        self.assertTrue(3 <= t[4] < 3.2, t)
         self.assertEqual(self.plays(text), [])
 
 if __name__ == "__main__":
