@@ -422,10 +422,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       onDismiss: () => {
         arenaPutOff.add(session.packId);
         try { storage?.setItem(arenaDismissKey(session.packId), "1"); } catch { /* storage blocked: gone until the page closes */ }
-        $("e-arena").replaceChildren();
+        $("e-arena-update").replaceChildren();
       },
     });
-    $("e-arena").replaceChildren(...(notice ? [notice] : []));
+    $("e-arena-update").replaceChildren(...(notice ? [notice] : []));
   }
 
   async function loadBitmap(path) {

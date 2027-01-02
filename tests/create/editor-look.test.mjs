@@ -180,8 +180,8 @@ test("a Layers badge follows the files a recipe takes away and puts back", async
 // ---- runtime 1.11.1's arena update ----------------------------------------------------------------
 
 const CHAINS_MY_KILLS = { id: "c", when: "kill.mine", within: 3, cond: { chain_is: 2 }, actions: [] };
-const arenaNoticeOf = ($) => $("e-arena").all().find((e) => e.className === "c2-arena-update") ?? null;
-const arenaButton = ($, label) => $("e-arena").all().find((e) => e.tagName === "BUTTON" && e.textContent === label);
+const arenaNoticeOf = ($) => $("e-arena-update").all().find((e) => e.className === "c2-arena-update") ?? null;
+const arenaButton = ($, label) => $("e-arena-update").all().find((e) => e.tagName === "BUTTON" && e.textContent === label);
 /** `globalThis.localStorage` as `value` for this test (the page reads it as it mounts). */
 function storageFor(t, value) {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -221,4 +221,10 @@ test("the arena update's Update brings the design up in one step, and Not now ho
   $("e-redo").click();
   $("e-undo").click();
   assert.equal(arenaNoticeOf($), null, "put off for this page, with no storage to keep it");
+});
+
+test("every id in the editor's page is its own: the page finds each element by it", () => {
+  const tpl = readFileSync(new URL("../../templates/create2.html", import.meta.url), "utf8");
+  const ids = [...tpl.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
 });
