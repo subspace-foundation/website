@@ -82,11 +82,23 @@ class AccountMenu(unittest.TestCase):
         menu = page[page.index('<div class="acct-menu" id="acct-menu" hidden>'):]
         self.assertGreater(page.index('id="acct-menu"'), key)
         menu = menu[:menu.index("</div>")]
-        links = re.findall(r'<a href="([^"]+)">([^<]+)</a>', menu)
+        links = re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', menu)
         self.assertEqual(links, [("/my-arenas/", "My arenas"), ("/zones/", "My zones"),
-                                 ("/armory/", "My Armory"), ("/friends/", "Friends"),
+                                 ("/armory/", "My Armory"), ("/inbox/", "Inbox"), ("/friends/", "Friends"),
                                  ("/settings/", "Account")])
         self.assertIn('<button type="button" class="acct-out">Sign out</button>', menu)
+
+    def test_the_inbox_key_sits_before_the_account_key_hidden_until_signed_in(self):
+        page = self.page()
+        inbox = page.index('<a class="inbox-key" href="/inbox/"')
+        self.assertLess(inbox, page.index('class="btn btn-secondary btn-sm acct-key"'))
+        tag = page[inbox:page.index(">", inbox) + 1]
+        self.assertIn(" hidden>", tag)
+        self.assertIn('aria-label="Inbox"', tag)
+        self.assertNotIn("aria-current", tag)
+        self.assertIn('<span class="inbox-badge" aria-hidden="true" hidden></span>', page)
+        inbox_page = build.render("account/inbox.html", "Inbox", "/inbox/", "", nojs="")
+        self.assertRegex(inbox_page, r'<a class="inbox-key" href="/inbox/"[^>]* aria-current="page" hidden>')
 
     def test_site_js_opens_and_closes_the_menu(self):
         js = (ROOT / "static/site.js").read_text("utf-8")

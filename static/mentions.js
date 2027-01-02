@@ -4,8 +4,9 @@
 
    Which names a message mentions is the site service's to say (site-service docs/api.md, "Pilot
    profiles": a wall message's `mentions`); the page only finds them in the text. Suggestions read
-   GET /api/names?q=, the name lookup of the inbox part (site-service#133); until the service has it,
-   no list opens and typing goes on as usual. Text is only ever set as text. */
+   GET /api/names?q=, the site service's name lookup (docs/api.md "Inbox"): it answers a prefix of
+   2 or more characters; where it is missing, no list opens and typing goes on as usual. Text is
+   only ever set as text. */
 
 /** A pilot's profile page. */
 export const pilotHref = (name) => `/pilot/?name=${encodeURIComponent(name)}`;
@@ -25,7 +26,9 @@ const key = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
     Only what the service counts is a mention (site-service docs/api.md, "The wall"): an "@" (the
     ASCII sign) that doesn't follow a letter or digit, among the message's first 10 such signs,
     then a listed name (ASCII case aside) that ends where a word does; the longest name first
-    where two fit. The page knows only the names still listed (a name that has since changed hands
+    where two fit. The service records each name once and stops at the fifth, so a later "@" of
+    one of those five names is that same mention and is linked too. The page knows only the names
+    still listed (a name that has since changed hands
     is dropped from `mentions`), so where such a name was counted the page can't know it. */
 export function mentionParts(text, names) {
   const s = String(text ?? "");
@@ -38,10 +41,11 @@ export function mentionParts(text, names) {
   const named = new Set();
   for (let i = s.indexOf("@"); i >= 0; i = s.indexOf("@", i + 1)) {
     if (i > 0 && wordyBefore(s, i)) continue; // an address, not a mention
-    if (++signs > MENTION_SIGNS || named.size >= MAX_MENTIONS) break;
+    if (++signs > MENTION_SIGNS) break;
     if (i < from) continue;
     const who = found.find((n) => same(i, n));
     if (!who) continue;
+    if (named.size >= MAX_MENTIONS && !named.has(key(who))) continue;
     named.add(key(who));
     if (i > at) parts.push({ text: s.slice(at, i) });
     parts.push({ text: s.slice(i, i + who.length + 1), name: who });
@@ -68,16 +72,29 @@ export function mentionText(doc, node, text, names) {
 export function typedMention(value, end) {
   const v = String(value ?? "");
   const i = v.lastIndexOf("@", end - 1);
-  if (i < 0 || (i > 0 && /[\p{L}\p{N}]/u.test(v[i - 1]))) return null;
+  if (i < 0 || (i > 0 && wordyBefore(v, i))) return null;
   const q = v.slice(i + 1, end);
   if (q.length < 1 || q.length > 24 || /\n/.test(q)) return null;
   return { start: i, q };
 }
 
-/** Suggests pilot names in `field` (a textarea or input) after "@" and a letter or two: up to six,
-    from GET /api/names?q=; Enter, Tab or a click puts "@Name " in. `env`: { fetch } for tests. */
+/** The least a name lookup answers: 2 characters (site-service docs/api.md "Inbox"). */
+export const LOOKUP_MIN = 2;
+
+/** Suggests pilot names in `field` (a textarea or input) after "@" and two letters or more: up to
+    six, from GET /api/names?q=; Enter, Tab or a click puts "@Name " in. With `env.at` false the
+    field holds one name (a message's "To"): suggestions follow what it holds, and the one picked
+    replaces it. An answer for something no longer typed (the message was sent, the "@" is gone)
+    is dropped. `env`: { fetch, at } (fetch for tests). */
 export function attachMentions(doc, field, env = {}) {
   const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
+  const at = env.at !== false;
+  /** What is being typed: { start, q }, or null. */
+  const typed = () => {
+    if (at) return typedMention(field.value, field.selectionStart ?? field.value.length);
+    const q = String(field.value ?? "").trim();
+    return q.length <= 24 && !/\n/.test(q) ? { start: 0, q } : null;
+  };
   const pop = doc.createElement("ul");
   pop.className = "mentionpop";
   pop.setAttribute("role", "listbox");
@@ -98,10 +115,12 @@ export function attachMentions(doc, field, env = {}) {
     pop.hidden = items.length === 0;
   }
   function choose(n) {
-    const v = field.value, end = field.selectionStart ?? v.length;
-    field.value = v.slice(0, start) + "@" + n + " " + v.slice(end);
-    const pos = start + n.length + 2;
-    field.setSelectionRange?.(pos, pos);
+    if (at) {
+      const v = field.value, end = field.selectionStart ?? v.length;
+      field.value = v.slice(0, start) + "@" + n + " " + v.slice(end);
+      const pos = start + n.length + 2;
+      field.setSelectionRange?.(pos, pos);
+    } else field.value = n;
     close();
     chosen = true; // the name is in: no list for it
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -109,19 +128,21 @@ export function attachMentions(doc, field, env = {}) {
   }
   field.addEventListener("input", async () => {
     if (chosen) { chosen = false; return close(); }
-    const t = typedMention(field.value, field.selectionStart ?? field.value.length);
-    if (!t) return close();
+    const t = typed();
+    if (!t || [...t.q].length < LOOKUP_MIN) return close();
     start = t.start;
     const mine = ++ticket;
     try {
       const r = await fetchImpl(`/api/names?q=${encodeURIComponent(t.q)}`,
         { method: "GET", credentials: "same-origin", headers: { Accept: "application/json" } });
       const b = r.ok ? await r.json() : null;
-      if (mine !== ticket) return;
+      // dropped when something newer was asked, or the box no longer holds what was asked
+      const still = typed();
+      if (mine !== ticket || !still || still.q !== t.q) return;
       items = (Array.isArray(b?.names) ? b.names : []).filter((n) => typeof n === "string").slice(0, 6);
       pick = 0;
       render();
-    } catch { close(); }
+    } catch { if (mine === ticket) close(); }
   });
   field.addEventListener("keydown", (e) => {
     if (pop.hidden || !items.length) return;

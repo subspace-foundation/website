@@ -79,7 +79,8 @@ test("links only what the service counts as a mention", () => {
     "not after a letter, not inside a longer word, not the full-width sign");
   assert.deepEqual(linked("\u{1D400}@Nova and \u{1D400} @Nova", ["Nova"]), ["@Nova"], "a letter outside the BMP is a letter");
   assert.deepEqual(linked(`${"@a ".repeat(10)}@Nova`, ["Nova"]), [], "only the first 10 signs");
-  assert.deepEqual(linked("@A @B @C @D @E @F @A", ["A", "B", "C", "D", "E", "F"]), ["@A", "@B", "@C", "@D", "@E"], "5 names at most");
+  assert.deepEqual(linked("@A @B @C @D @E @F @A", ["A", "B", "C", "D", "E", "F"]), ["@A", "@B", "@C", "@D", "@E", "@A"],
+    "5 names at most; a repeat of one of them is the same mention");
   assert.deepEqual(linked("@\u212Aova", ["Kova"]), [], "ASCII case only, as the service compares names");
 });
 
@@ -106,4 +107,61 @@ test("Ctrl/Cmd+Enter with the list open picks nothing and closes it", async () =
   assert.equal(f.value, "Hi @No");
   assert.equal(pop.hidden, true);
   assert.equal(stopped, false, "left to the box's own send");
+});
+
+test("a letter outside the BMP before @ is a letter, for suggestions as for mentions", () => {
+  assert.equal(typedMention("\u{1D400}@No", 5), null);
+  assert.deepEqual(typedMention("\u{1D400} @No", 6), { start: 3, q: "No" });
+});
+
+test("asks only from two characters, as the service answers", async () => {
+  const { f, pop, calls } = field(200, ["Nova"]);
+  await f.type_("Hi @N");
+  assert.equal(calls.length, 0);
+  assert.equal(pop.hidden, true);
+  await f.type_("Hi @No");
+  assert.deepEqual(calls, ["/api/names?q=No"]);
+});
+
+test("an answer that comes after the message was sent opens nothing", async () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const f = new El("textarea", doc);
+  let answer;
+  const pop = attachMentions(doc, f, { fetch: () => new Promise((r) => { answer = r; }) });
+  const typing = f.type_("Hi @No");
+  f.value = ""; // sent: the page empties the box without an input event
+  answer({ ok: true, status: 200, json: async () => ({ names: ["Nova"] }) });
+  await typing;
+  assert.equal(pop.hidden, true);
+});
+
+test("a one-name field suggests from what it holds and takes the name picked", async () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const f = new El("input", doc);
+  const calls = [];
+  const fetch = async (path) => { calls.push(path); return { ok: true, status: 200, json: async () => ({ names: ["Nova", "Novice"] }) }; };
+  const pop = attachMentions(doc, f, { fetch, at: false });
+  await f.type_(" no ");
+  assert.deepEqual(calls, ["/api/names?q=no"], "no @ needed; trimmed");
+  assert.equal(pop.hidden, false);
+  await f.fire("keydown", { key: "ArrowDown" });
+  await f.fire("keydown", { key: "Enter" });
+  assert.equal(f.value, "Novice");
+  assert.equal(calls.length, 1, "no new list for the name just put in");
+});
+
+test("an older lookup that fails late doesn't close the newer list", async () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const f = new El("textarea", doc);
+  const pending = [];
+  const fetch = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  const pop = attachMentions(doc, f, { fetch });
+  const first = f.type_("Hi @Ve");
+  const second = f.type_("Hi @Veg");
+  pending[1].resolve({ ok: true, status: 200, json: async () => ({ names: ["Vega"] }) });
+  await second;
+  assert.equal(pop.hidden, false);
+  pending[0].reject(new Error("network"));
+  await first;
+  assert.equal(pop.hidden, false, "still open for @Veg");
 });
