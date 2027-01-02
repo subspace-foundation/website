@@ -170,26 +170,58 @@ export function sheetOf(v, sheet) {
   if (!v || v.kind !== "graphic" || !SHEETS.some((x) => x.name === s)) return "";
   return !v.group || v.group.sheets.includes(s) ? s : "";
 }
-/** The filters an address's query asks for: { value, sheet, by }. */
+/** The listing's orders (site-service#72): newest share first, or the most kept first. */
+export const SORTS = Object.freeze(["new", "kept"]);
+/** A sort the listing takes, "new" for anything else. */
+export const sortOf = (s) => (SORTS.includes(s) ? s : "new");
+/** The service's limits on a search: words, a word's characters, and all of it. */
+export const SEARCH_WORDS = 8;
+export const SEARCH_WORD_CHARS = 32;
+export const SEARCH_CHARS = 200;
+/** A search's words as the service reads them: split at anything but a letter, digit or mark,
+    each once (ASCII case aside). */
+export function searchWords(text) {
+  const out = [];
+  for (const w of String(text || "").split(/[^\p{L}\p{N}\p{M}]+/u)) {
+    if (w && !out.some((x) => x.toLowerCase() === w.toLowerCase())) out.push(w);
+  }
+  return out;
+}
+/** What is wrong with search `text` for the service, or "" when it takes it. */
+export function searchProblem(text) {
+  const t = String(text || "");
+  const words = searchWords(t);
+  if ([...t].length > SEARCH_CHARS) return `A search can be ${SEARCH_CHARS} characters at most.`;
+  if (words.length > SEARCH_WORDS) return `Search for ${SEARCH_WORDS} words at most.`;
+  if (words.some((w) => [...w].length > SEARCH_WORD_CHARS)) return `A word searched for can be ${SEARCH_WORD_CHARS} letters at most.`;
+  return "";
+}
+/** The filters an address's query asks for: { value, sheet, by, search, sort }. A search the
+    service wouldn't take is left out. */
 export function filtersOf(search) {
   let q;
   try { q = new URLSearchParams(String(search || "")); } catch { q = new URLSearchParams(); }
   const by = pilotOf(q.get("by"));
   const value = valueOfGroup(q.get("group"), by);
-  return { value, sheet: sheetOf(viewOf(value), q.get("kind")), by };
+  const words = String(q.get("q") || "").trim();
+  return { value, sheet: sheetOf(viewOf(value), q.get("kind")), by, search: searchProblem(words) ? "" : words, sort: sortOf(q.get("sort")) };
 }
 /** The address's query for the filters, keeping any other part of `base` (the address's query):
-    "" for game modes with no kind, no pilot and nothing else. With a pilot (`by`), Everything is
-    the view the address needn't name. */
-export function searchOf(value, sheet, base = "", by = "") {
+    "" for game modes with no kind, no pilot, no search, newest first and nothing else. With a pilot
+    (`by`), Everything is the view the address needn't name. */
+export function searchOf(value, sheet, base = "", by = "", search = "", sort = "new") {
   let q;
   try { q = new URLSearchParams(String(base || "")); } catch { q = new URLSearchParams(); }
   q.delete("group");
   q.delete("kind");
   q.delete("by");
+  q.delete("q");
+  q.delete("sort");
   if (by) q.set("by", by);
   if (value && value !== (by ? ALL_VIEW : "mode")) q.set("group", groupParam(value));
   if (sheet) q.set("kind", sheet);
+  if (search) q.set("q", search);
+  if (sortOf(sort) !== "new") q.set("sort", sortOf(sort));
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -337,6 +369,13 @@ export function mount(doc = document, env = {}) {
   const featureField = $("#fd-feature-field");
   const listHead = $("#fd-modes-h");
   const byLine = $("#fd-byline");
+  // search, sort and the Pilot menu (website#334): shown once the service says it has them
+  const findRow = $("#fd-find");
+  const searchForm = $("#fd-search");
+  const searchBox = $("#fd-q");
+  const sortPick = $("#fd-sort");
+  const pilotPick = $("#fd-pilot");
+  let finding = false;
   const queue = previewQueue(3);
   const tileset = standardTileset(fetchImpl);
   /** Saves `file` ({ name, bytes }) on the visitor's computer. */
@@ -387,6 +426,9 @@ export function mount(doc = document, env = {}) {
   let sheet = "";
   /** The pilot whose work is shown (the address's ?by=, website#641), or "" for everyone's. */
   let by = "";
+  /** The words searched for (website#334), as typed, and the order. */
+  let search = "";
+  let sort = "new";
   let starts = [1];
   /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
   let reads = 0;
@@ -786,7 +828,7 @@ export function mount(doc = document, env = {}) {
   }
 
   /** The view shown: what the filters say, as showPage reads it. */
-  const shownView = () => ({ kind, group, sheet, feature, kindValue, by, starts });
+  const shownView = () => ({ kind, group, sheet, feature, kindValue, by, search, sort, starts });
   /** The view a filter change asked for while it is still being read, or null: a second change made
       meanwhile builds on it, not on the view still shown (website#456). */
   let asked = null;
@@ -810,13 +852,14 @@ export function mount(doc = document, env = {}) {
       if (kindPick) kindPick.value = kindValue;
       fillSheets(shownView());
       fillBy(shownView());
+      fillFind(shownView());
       pick.value = feature;
       say(state, armoryMessage(r));
       return false;
     };
     const st = view.starts;
     if (view.group || (view.kind === "graphic" && view.sheet)) {
-      const r = await groupPage((p) => client.list({ kind: "graphic", page: p, madeBy: view.by }), view.group, st[to - 1] || 1, PER_PAGE, view.sheet);
+      const r = await groupPage((p) => client.list({ kind: "graphic", page: p, madeBy: view.by, search: view.search, sort: view.sort }), view.group, st[to - 1] || 1, PER_PAGE, view.sheet);
       if (seq !== reads) return true; // a later read (another view, page or click) began meanwhile
       if (!r.ok) return failed(r);
       items = r.items;
@@ -829,18 +872,19 @@ export function mount(doc = document, env = {}) {
       next = null;
     } else {
       // Everything: the service lists every kind when it is given none
-      const r = await client.list({ kind: view.kind === ALL_VIEW ? "" : view.kind, feature: view.feature, page: to, madeBy: view.by });
+      const r = await client.list({ kind: view.kind === ALL_VIEW ? "" : view.kind, feature: view.feature, page: to, madeBy: view.by, search: view.search, sort: view.sort });
       if (seq !== reads) return true;
       if (!r.ok || !r.data || !Array.isArray(r.data.items)) return failed(r);
       items = r.data.items.filter((x) => x && typeof x.fid === "string" && hasCard(x));
       next = r.data.next;
     }
     asked = null;
-    ({ kind, group, sheet, feature, kindValue, by, starts } = view);
+    ({ kind, group, sheet, feature, kindValue, by, search, sort, starts } = view);
     // the filters say what is shown, also when a page turn took over from a change being read
     if (kindPick) kindPick.value = kindValue;
     fillSheets(view);
     fillBy(view);
+    fillFind(view);
     pick.value = feature;
     writeAddress();
     const k = kindOf(kind);
@@ -854,9 +898,11 @@ export function mount(doc = document, env = {}) {
     empty.hidden = items.length > 0;
     const many = sheet ? sheetLabel(sheet) : group ? group.many : "";
     const who = by && kind !== NAME_FX_VIEW ? ` by ${by}` : "";
+    const searched = search && kind !== NAME_FX_VIEW;
     // A page can be empty with more after it: a group's page, or one of Everything made only of kinds
     // the Foundry has no card for (hasCard). It says so, not that nothing is shared.
     empty.textContent = next ? (many ? `No ${many.toLowerCase()} on this page: Older reads on.` : "Nothing to show on this page: Older reads on.")
+      : searched ? `Nothing shared${who} matches “${search}”. Try fewer words, or the start of a word.`
       : many ? `No ${many.toLowerCase()} shared${who} yet.`
       : k ? `No ${k.many.toLowerCase()} shared${who} yet.` : kind === "mode" && feature ? `Nothing shared${who} for this game yet.` : `Nothing shared${who} here yet.`;
     newer.hidden = page <= 1;
@@ -914,6 +960,53 @@ export function mount(doc = document, env = {}) {
     if (sheetField) sheetField.hidden = v.kind !== "graphic" || (!!v.group && v.group.sheets.length < 2);
   }
 
+  /** Search, sort and the Pilot menu (website#334) for view `v`: hidden for name effects (the Name
+      Effects pack's, not a pilot's), and until the service says it has them. The Pilot menu keeps a
+      pilot it doesn't list (one named in the address). */
+  function fillFind(v) {
+    if (!findRow) return;
+    findRow.hidden = !finding || v.kind === NAME_FX_VIEW;
+    if (searchBox && doc.activeElement !== searchBox) searchBox.value = v.search;
+    if (sortPick) sortPick.value = sortOf(v.sort);
+    if (pilotPick) {
+      const want = String(v.by || "").toLowerCase();
+      let o = [...pilotPick.children].find((x) => x.value.toLowerCase() === want);
+      if (want && !o) { o = el("option", "", v.by); o.value = v.by; pilotPick.append(o); }
+      pilotPick.value = want ? o.value : "";
+    }
+  }
+  /** The Pilot menu: everyone who shared, with how many each (site-service#72). */
+  function fillPilots(list) {
+    if (!pilotPick) return;
+    const every = el("option", "", "Everyone");
+    every.value = "";
+    pilotPick.replaceChildren(every);
+    for (const p of list) {
+      if (!p || typeof p.name !== "string" || !pilotOf(p.name)) continue;
+      const o = el("option", "", Number.isInteger(p.count) ? `${p.name} (${p.count})` : p.name);
+      o.value = p.name;
+      pilotPick.append(o);
+    }
+  }
+  searchForm?.addEventListener("submit", (e) => {
+    e.preventDefault?.();
+    const words = String(searchBox?.value || "").trim();
+    const problem = searchProblem(words);
+    if (problem) { say(msg, problem); return; }
+    showPage(1, { ...latestView(), search: words, starts: [1] });
+  });
+  sortPick?.addEventListener("change", () => {
+    showPage(1, { ...latestView(), sort: sortOf(sortPick.value), starts: [1] });
+  });
+  pilotPick?.addEventListener("change", () => {
+    const base = latestView();
+    const name = pilotOf(pilotPick.value);
+    // everyone's work: the view the address would name without a pilot
+    const kv = !name && base.kindValue === ALL_VIEW ? "mode" : base.kindValue;
+    const v = viewOf(kv);
+    showPage(1, { ...base, by: name, kindValue: kv, kind: v.kind, group: v.group, starts: [1] });
+  });
+
   /** The line that says whose work is shown (website#641), with a way back to everyone's; hidden
       for everyone's, and for name effects, which come with the Name Effects pack, not from pilots. */
   function fillBy(v) {
@@ -939,7 +1032,7 @@ export function mount(doc = document, env = {}) {
   function writeAddress() {
     const h = env.history || globalThis.history;
     if (!h || !h.replaceState || typeof loc.pathname !== "string") return;
-    const want = loc.pathname + searchOf(kindValue, sheet, loc.search, by) + (loc.hash || "");
+    const want = loc.pathname + searchOf(kindValue, sheet, loc.search, by, search, sort) + (loc.hash || "");
     if (want !== loc.pathname + (loc.search || "") + (loc.hash || "")) h.replaceState(null, "", want);
   }
   /** A page turn: ignored while the last one is still being read. */
@@ -966,16 +1059,24 @@ export function mount(doc = document, env = {}) {
     kindValue = f.value;
     sheet = f.sheet;
     by = f.by;
+    search = f.search;
+    sort = f.sort;
     if (kindPick) kindPick.value = kindValue;
     fillSheets(shownView());
   }
 
   async function load() {
     say(state, "Reading the Foundry…", "info");
-    const [cat, me] = await Promise.all([
+    const [cat, me, pilots] = await Promise.all([
       fetchImpl(FEATURES_JSON, { credentials: "same-origin" }).then((x) => (x.ok ? x.json() : null)).catch(() => null),
       call("/api/me"),
+      client.pilots(),
     ]);
+    // a service with search, sort and the pilots list (site-service#72); an older one answers 404,
+    // and the page goes on without them
+    finding = !!(pilots && pilots.ok && pilots.data && Array.isArray(pilots.data.pilots));
+    if (finding) fillPilots(pilots.data.pilots);
+    else { search = ""; sort = "new"; }
     for (const e of cat && Array.isArray(cat.features) ? cat.features : []) if (e && typeof e.id === "string") catalogue.set(e.id, e);
     // The filter: the features owners can add, by name.
     const modes = [...catalogue.values()].filter((e) => e.owner).sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
