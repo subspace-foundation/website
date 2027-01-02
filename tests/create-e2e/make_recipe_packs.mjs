@@ -1,4 +1,4 @@
-// Makes packs from what the HUD timer, streak banner, team scoreboard, kill feed and event sounds recipes build (recipes.js), with the
+// Makes packs from what the HUD timer, streak banner, team scoreboard, kill feed, event sounds, ship aura, Multi Kill and player settings recipes build (recipes.js), with the
 // shipped runtime, for oss-pack to check and run headless:
 //   node tests/create-e2e/make_recipe_packs.mjs <out-dir>
 // writes <out-dir>/<name>.zip for each pack below and prints {name: file count} as JSON.
@@ -6,8 +6,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPack } from "../../static/create/core.js";
 import { designerFiles, withPack, MAIN_LUA_STUB } from "../../static/create/design.js";
-import { BLANK_DESIGN } from "../../static/create/open.js";
-import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL, applyRecipe } from "../../static/create/recipes.js";
+import { BLANK_DESIGN, openPack, packBytes } from "../../static/create/open.js";
+import { HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL, PLAYER_SETTINGS, applyRecipe } from "../../static/create/recipes.js";
 
 const out = process.argv[2];
 if (!out) { console.error("usage: make_recipe_packs.mjs <out-dir>"); process.exit(2); }
@@ -407,6 +407,12 @@ const PACKS = {
     answers: { ...MULTI_KILL.start(BLANK_DESIGN), top: 3, within: 3, seconds: 3, burst: "none", sounds: { kill: { kind: "none" } } },
     plan: [[0.5, "k"], [1, "k"], [1.5, "a"], [2.5, "k"], [3, "k"]],
   },
+  // A plain timer with the Player settings recipe on it: an on/off that hides it and a colour for
+  // its words, in the manifest's look as the Look tab writes it. oss-pack's oss.look gives the
+  // manifest's defaults; `look` has the pack's Lua give other values instead, as a player's would.
+  settings: { answers: answers({ shape: "plain", style: "client" }), settings: { picks: { timer: { hide: true, colour: true } } } },
+  "settings-colour": { answers: answers({ shape: "plain", style: "client" }), settings: { picks: { timer: { hide: true, colour: true } } }, look: { timer_colour: "'#40C0FF'" } },
+  "settings-hidden": { answers: answers({ shape: "plain", style: "client" }), settings: { picks: { timer: { hide: true, colour: true } } }, look: { show_timer: "false" } },
 };
 
 await mkdir(out, { recursive: true });
@@ -417,16 +423,35 @@ for (const [name, p] of Object.entries(PACKS)) {
   if (Object.keys(problems).length) { console.error(name, JSON.stringify(problems)); process.exit(1); }
   const parts = await recipe.build(p.answers, BLANK_DESIGN);
   const packId = meta(name).pack_id;
-  const design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
+  let design = withPack(applyRecipe(BLANK_DESIGN, parts), packId);
+  // The Player settings recipe after it, on the design it made: its bindings, and its look rows.
+  let setting = null;
+  if (p.settings) {
+    const a = { ...PLAYER_SETTINGS.start(), ...p.settings };
+    const wrong = PLAYER_SETTINGS.problems(a, { design, look: [] });
+    if (Object.keys(wrong).length) { console.error(name, JSON.stringify(wrong)); process.exit(1); }
+    const made = await PLAYER_SETTINGS.build(a, design, { look: [] });
+    design = applyRecipe(design, made);
+    setting = made.settings;
+  }
+  const lookLua = p.look ? `local real = oss.look
+oss.look = function()
+  local t = real and real() or {}
+${Object.entries(p.look).map(([k, v]) => `  t.${k} = ${v}`).join("\n")}
+  return t
+end
+` : "";
   const stub = p.aura ? auraStub(p.aura) : p.events ? eventStub(p.events) : p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
     : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
-  const main = `${MAIN_LUA_STUB}\n${stub}`;
+  const main = `${lookLua}${MAIN_LUA_STUB}\n${stub}`;
   const files = designerFiles(design, runtime, main);
   files.push({ path: "scripts/main.lua", data: enc.encode(main) });
   files.push(...parts.files);
   const r = await buildPack({ meta: meta(name), files });
   if (!r.ok) { console.error(name, JSON.stringify(r.problems)); process.exit(1); }
-  await writeFile(join(out, `${name}.zip`), r.zip);
+  // The look's tables, written as the creator's Look tab writes them.
+  const zip = setting ? await packBytes(await openPack(r.zip), { set: { setting } }) : r.zip;
+  await writeFile(join(out, `${name}.zip`), zip);
   summary[name] = files.length;
 }
 console.log(JSON.stringify(summary));

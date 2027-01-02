@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -414,6 +415,25 @@ class RecipeRuntime(unittest.TestCase):
         self.assertTrue(change <= t[2] < change + 0.15, (change, t))
         self.assertTrue(3 <= t[4] < 3.2, t)
         self.assertEqual(self.plays(text), [])
+
+    # The Player settings recipe on a timer: the look's rows in the manifest, and the bindings drawn
+    # with the values oss.look gives (the manifest's defaults, or a player's).
+    def test_player_settings_are_in_the_manifest_and_draw_the_defaults(self):
+        with zipfile.ZipFile(self.out / "settings.zip") as z:
+            manifest = z.read("manifest.toml").decode()
+        self.assertEqual(re.findall(r'^key = "(\w+)"', manifest, re.M), ["show_timer", "timer_colour"], manifest)
+        self.assertEqual(manifest.count("player = true"), 2, manifest)
+        text = self.run_pack("settings", "--duration", "1.2")
+        self.assertEqual([(s, c) for _, s, c, _ in self.clock(text)], [("2:00", "#FFFFFF"), ("1:59", "#FFFFFF")], text)
+
+    def test_a_player_settings_colour_colours_the_words(self):
+        text = self.run_pack("settings-colour", "--duration", "1.2")
+        self.assertEqual([(s, c) for _, s, c, _ in self.clock(text)], [("2:00", "#40C0FF"), ("1:59", "#40C0FF")], text)
+
+    def test_a_player_settings_on_off_hides_the_part(self):
+        text = self.run_pack("settings-hidden", "--duration", "1.2")
+        self.assertIn("prints: hud_panel timer", text)  # still the player's to move
+        self.assertEqual(self.clock(text), [], text)
 
 if __name__ == "__main__":
     unittest.main()
