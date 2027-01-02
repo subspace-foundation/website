@@ -601,3 +601,15 @@ test("Show everyone's that fails to read keeps focus on the line's new button, t
   assert.equal(p.root.doc.activeElement, line.button("Show everyone's"));
   assert.equal(p.location.search, "?by=Lyra&group=graphics");
 });
+
+test("Show everyone's leaves focus where a pilot moved it during the read (website#590)", async () => {
+  for (const listFails of [null, (q) => !q.has("made_by")]) {
+    const p = await open([GFX("b1", "bombs")], { search: "?by=Lyra&group=graphics", listFails });
+    const elsewhere = p.root.querySelector("#fd-sheet");
+    const clicked = p.root.querySelector("#fd-byline").button("Show everyone's").click();
+    elsewhere.focus(); // the pilot moves on while the list is read
+    await clicked;
+    await settle();
+    assert.equal(p.root.doc.activeElement, elsewhere, listFails ? "after a failed read" : "after a read");
+  }
+});

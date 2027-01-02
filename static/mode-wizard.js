@@ -51,8 +51,6 @@ export const EXPERIENCES = [
   { id: "full", label: "I know what I'm doing", words: "The full form: every setting at once." },
 ];
 
-/** The pictures the site has for game modes, by feature id; any other feature gets the plain one. */
-
 /** The mode step's last card, when the page offers the game mode editor (ctx.makeOwn). */
 export const OWN = Object.freeze({ name: "Make your own", line: "Your own rules: what pilots try to do, the teams, scoring, time and ships." });
 

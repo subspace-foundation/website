@@ -563,10 +563,11 @@ test("each kind draws its picture in its tile, and a file that can't be read lea
   const base = site(profile(), { more: { "GET /api/foundry?made_by=Nova&page=1": [200, { items, page: 1, next: null }] } });
   const asked = [];
   const fetch = async (path, init = {}) => {
-    const m = /^\/api\/foundry\/([^/]+)\/file$/.exec(path);
+    const m = /^\/api\/foundry\/([^/]+)\/file$/.exec(path) || (path === "/create/map/tiles.bm2" && [path, "standard"]);
     if (!m) return base(path, init);
     asked.push(m[1]);
-    const bytes = files[m[1]];
+    // the standard tileset: every pixel palette entry 1, so tile 1's colour is (1, 254, 1)
+    const bytes = m[1] === "standard" ? bmp(304, 160) : files[m[1]];
     return bytes ? { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => bytes.slice().buffer } : { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) };
   };
   // canvases that record what is drawn into them, and how
@@ -577,7 +578,7 @@ test("each kind draws its picture in its tile, and a file that can't be read lea
     const e = make(t);
     if (t === "canvas") {
       e.getContext = () => ({
-        imageSmoothingEnabled: true, clearRect() {}, putImageData() {}, fillRect() {}, fillText() {}, strokeRect() {}, setTransform() {}, scale() {}, measureText: () => ({ width: 0 }),
+        imageSmoothingEnabled: true, clearRect() {}, putImageData(d) { e.put = d; }, fillRect() {}, fillText() {}, strokeRect() {}, setTransform() {}, scale() {}, measureText: () => ({ width: 0 }),
         createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
         drawImage(...a) { draws.set(e, { smooth: this.imageSmoothingEnabled, a }); },
       });
@@ -592,6 +593,11 @@ test("each kind draws its picture in its tile, and a file that can't be read lea
   assert.equal(draws.get(pic("Flag")).smooth, false);
   assert.equal(draws.get(pic("Rocks")).smooth, true);
   assert.ok(draws.has(pic("Pit")), "the map's overview, as the Foundry's preview reads it");
+  // the map has no tileset of its own, so its tiles take the standard tileset's colours
+  assert.ok(asked.includes("standard"), "the standard tileset is read");
+  const overview = draws.get(pic("Pit")).a[0];
+  const at = (8 * overview.width + 8) * 4; // tile (500, 500), 8 tiles in from the margin
+  assert.deepEqual([...overview.put.data.slice(at, at + 3)], [1, 254, 1], "tile 1 in the standard tileset's colour");
   const [, , , , , dx, dy, w, h] = draws.get(pic("Rocks")).a;
   assert.ok(w === pic("Rocks").width && h < pic("Rocks").height && dx === 0 && dy > 0, "whole, centred");
   // a game mode shows its mode's picture, the plain one for a mode of its own
@@ -615,4 +621,23 @@ test("See all in the Foundry isn't offered for work the Foundry can't show (map 
   await $("#pp-contrib-more").click();
   await settle();
   assert.equal($("#pp-contrib-all").hidden, false, "a map on the next page is on the Foundry");
+});
+
+test("tile files are read a few at a time, as the Foundry reads its previews", async () => {
+  const items = Array.from({ length: 7 }, (_, i) => ({ fid: `b${i}`, kind: "banner", name: `Banner ${i}` }));
+  const base = site(profile(), { more: { "GET /api/foundry?made_by=Nova&page=1": [200, { items, page: 1, next: null }] } });
+  let open = 0, most = 0, reads = 0;
+  const fetch = async (path, init = {}) => {
+    if (!/^\/api\/foundry\/[^/]+\/file$/.test(path)) return base(path, init);
+    reads++;
+    open++;
+    most = Math.max(most, open);
+    await settle(5);
+    open--;
+    return { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) };
+  };
+  await openPilot(mount, fetch, "?name=Nova");
+  await settle(120);
+  assert.equal(reads, 7, "every tile's file is read");
+  assert.equal(most, 3, "never more than three at once");
 });

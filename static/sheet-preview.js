@@ -34,6 +34,20 @@ export const TILESET = Object.freeze([304, 160]);
 export const BANNER = Object.freeze([12, 8]);
 /** Continuum's classic tiles, copied in at build time: a map with no tileset of its own uses them. */
 export const STANDARD_TILESET = "/create/map/tiles.bm2";
+/** Previews, a few at a time, so a long list doesn't read every file at once: the Foundry's and the
+    Armory's cards, and a pilot profile's Foundry tiles (website#640). */
+export function previewQueue(n = 3) {
+  const waiting = [];
+  let running = 0;
+  const next = () => {
+    while (running < n && waiting.length) {
+      const job = waiting.shift();
+      running++;
+      Promise.resolve().then(job).catch(() => {}).finally(() => { running--; next(); });
+    }
+  };
+  return (job) => { waiting.push(job); next(); };
+}
 /** The standard tileset's pixels, read once per page; null when it can't be. */
 export function standardTileset(fetchImpl) {
   let p = null;

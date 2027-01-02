@@ -15,7 +15,7 @@
 
 import { api, messageFor, dateWords } from "./account.js";
 import { armoryMessage } from "./armory-api.js";
-import { FILE_KINDS, kindOf, detect, sizeProblem, bytesWords, preview, readBmpRgba, STANDARD_TILESET, standardTileset } from "./sheet-preview.js";
+import { FILE_KINDS, kindOf, detect, sizeProblem, bytesWords, preview, readBmpRgba, STANDARD_TILESET, standardTileset, previewQueue } from "./sheet-preview.js";
 import { myArenas } from "./map/arena-send.js";
 import { classicArts, classicSheetIn, CLASSIC_UPLOAD_WORDS } from "./uploads.js";
 /** This site's own Armory sections (the rest are the ported Dare page's): `kind` is what each lists. */
@@ -82,19 +82,8 @@ export function nameFromFile(fileName, max = 48) {
 }
 
 
-/** Previews, a few at a time, so a long list doesn't read every file at once. */
-export function previewQueue(n = 3) {
-  const waiting = [];
-  let running = 0;
-  const next = () => {
-    while (running < n && waiting.length) {
-      const job = waiting.shift();
-      running++;
-      Promise.resolve().then(job).catch(() => {}).finally(() => { running--; next(); });
-    }
-  };
-  return (job) => { waiting.push(job); next(); };
-}
+// previews, a few at a time: the queue lives with the previews (sheet-preview.js, website#640)
+export { previewQueue };
 
 /** A preview box that fills itself: `bytesOf()` resolves to { ok, bytes }. */
 export function previewBox(doc, item, bytesOf, { queue, tileset, decodePng } = {}) {

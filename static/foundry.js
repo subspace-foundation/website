@@ -915,9 +915,11 @@ export function mount(doc = document, env = {}) {
     if (byLine.hidden) { byLine.replaceChildren(); return; }
     const all = button("Show everyone's", "btn btn-text btn-sm");
     // The button goes with the line: focus moves to the Category menu, not to the page's body. A read
-    // that fails rebuilds the line, so focus goes to its new button, to try again.
+    // that fails rebuilds the line, so focus goes to its new button, to try again. Either only while
+    // focus is still lost: a pilot who moved on during the read keeps their place (website#590).
     all.addEventListener("click", async () => {
       await showPage(1, { ...latestView(), by: "", starts: [1] });
+      if (!focusLost(all)) return;
       if (byLine.hidden) kindPick?.focus?.();
       else byLine.querySelector("button")?.focus?.();
     });

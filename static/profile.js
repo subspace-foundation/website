@@ -15,7 +15,7 @@
 
 import { api, messageFor, signInHref } from "./account.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
-import { mapPicture, readImage, standardTileset, hasCard } from "./sheet-preview.js";
+import { mapPicture, readImage, standardTileset, hasCard, previewQueue } from "./sheet-preview.js";
 import { modePicture } from "./mode-pictures.js";
 import { mentionText, attachMentions, pilotHref } from "./mentions.js";
 import { zoneWords } from "./arena-directory.js";
@@ -116,6 +116,7 @@ export function mount(doc = document, env = {}) {
   let contribTicket = 0; // the latest contributions read: an older answer is dropped
   let contribCards = 0; // how many listed so far are kinds the Foundry has a card for
   const tileset = standardTileset(fetchImpl); // for maps with no tileset of their own
+  const queue = previewQueue(3); // tile files a few at a time, as the Foundry reads its previews
   let avatarWas = ""; // the avatar choice the edit form opened with
   const profilePath = () => `/api/profiles/${encodeURIComponent(profile.name)}`;
   const isMe = (name) => myNames.some((n) => n.toLowerCase() === String(name).toLowerCase());
@@ -226,7 +227,7 @@ export function mount(doc = document, env = {}) {
       li.append(a);
       list.append(li);
       if (hasCard(it)) contribCards++;
-      if (how && how !== "mode") void drawFile(icon, a, it, how);
+      if (how && how !== "mode") queue(() => drawFile(icon, a, it, how));
     }
     contribPage = r.data.next || 0;
     $("#pp-contrib-more").hidden = !contribPage;
