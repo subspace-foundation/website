@@ -258,7 +258,8 @@ export function foundry(fetchImpl = globalThis.fetch) {
       if (feature && kind === "mode") q.set("feature", feature);
       if (madeBy) q.set("made_by", madeBy);
       if (page > 1) q.set("page", String(page));
-      return call(q.size ? `${FOUNDRY}?${q}` : FOUNDRY);
+      const s = q.toString(); // not q.size: Safari before 17 has no size, and it would drop the query
+      return call(s ? `${FOUNDRY}?${s}` : FOUNDRY);
     },
     get: (fid) => call(at(fid)),
     /** A shared file's bytes: { ok, bytes }. */

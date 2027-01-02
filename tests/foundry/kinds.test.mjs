@@ -4,7 +4,8 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS, ALL_VIEW, pilotOf } from "../../static/foundry.js";
+import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS, ALL_VIEW, pilotOf, hasCard } from "../../static/foundry.js";
+import { foundry } from "../../static/armory-api.js";
 import { SPRITES, layoutOf, framePlan, frameAt, fitFrame, keyBlack, showIcon, play, stop, iconOf, FRAME_MS } from "../../static/sprites.js";
 import { SHEETS } from "../../static/sheet-preview.js";
 
@@ -532,6 +533,7 @@ test("Show everyone's drops the pilot, from the list and the address", async () 
   assert.deepEqual(p.names(), ["G b1", "G v1"]);
   assert.equal(p.root.querySelector("#fd-byline").hidden, true);
   assert.equal(p.location.search, "?group=graphics");
+  assert.equal(p.root.doc.activeElement, p.root.querySelector("#fd-kind"), "focus goes to the Category menu, not the page's body");
 });
 
 test("a pilot with nothing here says so; name effects aren't pilots' work, so no pilot line there", async () => {
@@ -540,4 +542,28 @@ test("a pilot with nothing here says so; name effects aren't pilots' work, so no
   const fx = await open([], { search: "?by=Lyra&group=namefx" });
   assert.equal(fx.root.querySelector("#fd-byline").hidden, true);
   assert.equal(fx.location.search, "?by=Lyra&group=namefx", "the pilot stays for the next Category");
+});
+
+test("the listing's query is kept on a browser without URLSearchParams' size (Safari before 17)", async () => {
+  const proto = URLSearchParams.prototype;
+  const had = Object.getOwnPropertyDescriptor(proto, "size");
+  Object.defineProperty(proto, "size", { configurable: true, get: () => undefined });
+  try {
+    const paths = [];
+    const client = foundry(async (path) => { paths.push(path); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ items: [], page: 1, next: null }) }; });
+    await client.list({ kind: "map", page: 2, madeBy: "Lyra" });
+    await client.list({ kind: "", madeBy: "Lyra" });
+    await client.list({ kind: "" });
+    assert.deepEqual(paths, ["/api/foundry?kind=map&made_by=Lyra&page=2", "/api/foundry?made_by=Lyra", "/api/foundry"]);
+  } finally {
+    if (had) Object.defineProperty(proto, "size", had); else delete proto.size;
+  }
+});
+
+test("Everything leaves out kinds the Foundry has no card for (map objects, level files)", async () => {
+  const p = await open([GFX("b1", "bombs"), { ...GFX("o1", ""), kind: "mapobject", name: "Rock" }, { ...GFX("l1", ""), kind: "lvz", name: "Lights" }], { search: "?by=Lyra" });
+  assert.deepEqual(p.names(), ["G b1"]);
+  assert.equal(p.root.querySelector("#fd-list").button("Add to my game modes"), null, "nothing drawn as a game mode");
+  assert.ok(hasCard({ kind: "mode" }) && hasCard({ kind: "map" }) && hasCard({}));
+  assert.ok(!hasCard({ kind: "mapobject" }) && !hasCard({ kind: "lvz" }));
 });

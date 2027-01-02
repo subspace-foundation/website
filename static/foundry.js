@@ -94,6 +94,10 @@ export function packWords(pack) {
     Every copy goes to the Armory; game modes, maps and tilesets have their own part of it. */
 export const KEEP_WORDS = Object.freeze({ mode: "Add to my game modes", map: "Add to my maps", tileset: "Add to my tilesets" });
 export const keepWords = (kind) => KEEP_WORDS[kind] || "Add to my Armory";
+/** Whether the Foundry has a card for shared item `x`: a game mode, or a kind of file it shows
+    (kindOf). Everything (website#641) lists every kind the service keeps, map objects and level
+    files too, which the Foundry has no card for: those are left out rather than drawn as game modes. */
+export const hasCard = (x) => !x.kind || x.kind === "mode" || !!kindOf(x.kind);
 
 /** The pack's page on this site. */
 export const packHref = (id) => `/packs/${encodeURIComponent(id)}/`;
@@ -822,7 +826,7 @@ export function mount(doc = document, env = {}) {
       const r = await client.list({ kind: view.kind === ALL_VIEW ? "" : view.kind, feature: view.feature, page: to, madeBy: view.by });
       if (seq !== reads) return true;
       if (!r.ok || !r.data || !Array.isArray(r.data.items)) return failed(r);
-      items = r.data.items.filter((x) => x && typeof x.fid === "string");
+      items = r.data.items.filter((x) => x && typeof x.fid === "string" && hasCard(x));
       next = r.data.next;
     }
     asked = null;
@@ -845,7 +849,7 @@ export function mount(doc = document, env = {}) {
     const many = sheet ? sheetLabel(sheet) : group ? group.many : "";
     const who = by && kind !== NAME_FX_VIEW ? ` by ${by}` : "";
     empty.textContent = many ? (next ? `No ${many.toLowerCase()} on this page: Older reads on.` : `No ${many.toLowerCase()} shared${who} yet.`)
-      : k ? `No ${k.many.toLowerCase()} shared${who} yet.` : feature ? `Nothing shared${who} for this game yet.` : `Nothing shared${who} here yet.`;
+      : k ? `No ${k.many.toLowerCase()} shared${who} yet.` : kind === "mode" && feature ? `Nothing shared${who} for this game yet.` : `Nothing shared${who} here yet.`;
     newer.hidden = page <= 1;
     older.hidden = !next;
     pageWords.textContent = page > 1 || next ? `Page ${page}` : "";
@@ -906,7 +910,10 @@ export function mount(doc = document, env = {}) {
     byLine.hidden = !v.by || v.kind === NAME_FX_VIEW;
     if (byLine.hidden) { byLine.replaceChildren(); return; }
     const all = button("Show everyone's", "btn btn-text btn-sm");
-    all.addEventListener("click", () => showPage(1, { ...latestView(), by: "", starts: [1] }));
+    // the button goes with the line: focus moves to the Category menu, not to the page's body
+    all.addEventListener("click", async () => {
+      if ((await showPage(1, { ...latestView(), by: "", starts: [1] })) && byLine.hidden) kindPick?.focus?.();
+    });
     const words = el("span");
     words.append("Only what ", pilotLink(v.by), " shared.");
     byLine.replaceChildren(words, all);
