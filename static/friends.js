@@ -100,7 +100,9 @@ export function mount(doc = document, env = {}) {
   };
 
   // Every change answers with the whole list; show it, and the service's words.
+  let shown = {};
   const show = (data) => {
+    shown = data;
     const friends = Array.isArray(data.friends) ? data.friends : [];
     const incoming = Array.isArray(data.incoming) ? data.incoming : [];
     const outgoing = Array.isArray(data.outgoing) ? data.outgoing : [];
@@ -189,17 +191,19 @@ export function mount(doc = document, env = {}) {
       if (!takeNames(me)) {
         setBusy(false);
         say($("#fr-msg"), `Your pilot names could not be read, so nothing was sent. ${messageFor(me)}`);
+        $("#fr-name").focus();
         return;
       }
       if (myNames.length > 1) {
         setBusy(false);
-        say($("#fr-msg"), "Choose which of your names asks, then ask again.");
+        say($("#fr-msg"), "Choose which of your names asks, then ask again.", "info");
         $("#fr-as").focus();
-        return load(); // the lines gain their "as" notes
+        show(shown); // the lines gain their "as" notes
+        return;
       }
     }
     const body = { name };
-    if (myNames.length > 1) body.as = $("#fr-as").value;
+    body.as = myNames.length > 1 ? $("#fr-as").value : myNames[0];
     const r = await call("/api/me/friends", { method: "POST", body });
     setBusy(false);
     if (r.status === 401) return signedOut();

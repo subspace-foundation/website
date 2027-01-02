@@ -104,7 +104,7 @@ test("with two names, each line says which, and asking sends the name chosen", a
   assert.equal(p.$("#fr-name").value, "");
 });
 
-test("asking with one name sends no as; a refusal keeps the name and says why", async () => {
+test("asking with one name sends that name; a refusal keeps the name and says why", async () => {
   const f = routes({
     "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
     "POST /api/me/friends": [404, { error: { code: "no_such_pilot", message: "No pilot by that name." } }],
@@ -113,7 +113,7 @@ test("asking with one name sends no as; a refusal keeps the name and says why", 
   p.$("#fr-name").value = "Nobody";
   await p.$("#fr-add").fire("submit");
   await settle();
-  assert.deepEqual(f.calls.at(-1).body, { name: "Nobody" });
+  assert.deepEqual(f.calls.at(-1).body, { name: "Nobody", as: "Nova" });
   assert.equal(p.$("#fr-msg").textContent, "No pilot by that name.");
   assert.equal(p.$("#fr-msg").dataset.kind, "err");
   assert.equal(p.$("#fr-name").value, "Nobody");
@@ -426,6 +426,7 @@ test("before the account's names are known, asking reads them first; with two it
   await settle();
   assert.ok(!f.calls.some((c) => c.key === "POST /api/me/friends"), "nothing sent");
   assert.equal(p.$("#fr-msg").textContent, "Choose which of your names asks, then ask again.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "info");
   assert.equal(p.$("#fr-as-wrap").hidden, false);
   assert.equal(p.doc.activeElement, p.$("#fr-as"));
   assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownVegaas StarRemove"], "lines gain their as notes");
@@ -446,7 +447,7 @@ test("before the account's names are known, one name asks once they are read", a
   p.$("#fr-name").value = "Comet";
   await p.$("#fr-add").fire("submit");
   await settle();
-  assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Comet" } });
+  assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Comet", as: "Nova" } });
   assert.equal(p.$("#fr-msg").textContent, "Asked Comet to be friends.");
   assert.equal(p.doc.activeElement, p.$("#fr-msg"), "focus moves to the answer");
 });
@@ -462,6 +463,7 @@ test("if the account's names still cannot be read, asking sends nothing and says
   await settle();
   assert.ok(!f.calls.some((c) => c.key === "POST /api/me/friends"));
   assert.match(p.$("#fr-msg").textContent, /^Your pilot names could not be read, so nothing was sent\./);
+  assert.equal(p.doc.activeElement, p.$("#fr-name"));
   assert.equal(p.$("#fr-ask").disabled, false);
 });
 
@@ -475,4 +477,60 @@ test("a change whose answer has no words still moves focus to the answer", async
   await settle();
   assert.equal(p.$("#fr-msg").textContent, "Done.");
   assert.equal(p.doc.activeElement, p.$("#fr-msg"));
+});
+
+test("no ask ever leaves out which name asks", async () => {
+  const bodies = [];
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [200, (b) => { bodies.push(b); return { message: "Asked.", state: "asked", list: EMPTY }; }],
+  });
+  const p = await openFriends(mount, f);
+  for (const n of ["Comet", "Rigel"]) {
+    p.$("#fr-name").value = n;
+    await p.$("#fr-add").fire("submit");
+    await settle();
+  }
+  assert.equal(bodies.length, 2);
+  for (const b of bodies) assert.equal(b.as, "Nova");
+});
+
+test("signed out while the account's names are read for an ask: the sign-in panel, nothing sent", async () => {
+  const state = { me: false };
+  const f = meFails({ "GET /api/me/friends": [200, EMPTY], "GET /api/me": [401, {}] }, state);
+  const p = await openFriends(mount, f);
+  state.me = true;
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.equal(p.$("#fr-signin").hidden, false);
+  assert.ok(!f.calls.some((c) => c.key === "POST /api/me/friends"));
+});
+
+test("Ask waits while the account's names are read", async () => {
+  let release, reading = false;
+  const gate = new Promise((r) => { release = r; });
+  const base = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [200, { message: "Asked.", state: "asked", list: EMPTY }],
+  });
+  const f = async (path, init) => {
+    if (path === "/api/me") {
+      if (!reading) return { ok: false, status: 500, headers: { get: () => null }, json: async () => ({ error: { code: "internal", message: "" } }) };
+      await gate;
+    }
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  reading = true;
+  p.$("#fr-name").value = "Comet";
+  p.$("#fr-add").fire("submit");
+  await settle(5);
+  assert.equal(p.$("#fr-ask").disabled, true);
+  p.$("#fr-add").fire("submit"); // a second press while reading sends nothing more
+  await settle(5);
+  release();
+  await settle();
+  assert.equal(base.calls.filter((c) => c.key === "POST /api/me/friends").length, 1);
+  assert.equal(p.$("#fr-ask").disabled, false);
 });
