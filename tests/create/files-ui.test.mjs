@@ -77,6 +77,18 @@ async function openFiles(zip) {
   };
 }
 
+test("a hand-written design of named fields opens as it came: the editor gets a blank design, and design.lua's bytes are kept", () => {
+  const text = "return {\n  format = 1,\n  rules = {\n    { id = 'r', when = 'load', actions = { hide = { target = 'a' } } },\n  },\n}\n";
+  const bytes = enc.encode(text);
+  const opened = openDesign([{ path: DESIGN_PATH, data: bytes }, { path: MAIN_PATH, data: enc.encode(MAIN_LUA_STUB) }]);
+  assert.deepEqual(opened.design.elements, []);
+  assert.deepEqual(opened.design.rules, []);
+  assert.equal(opened.broken.line, 4);
+  assert.match(opened.broken.message, /^rules\[1\]\.actions is a list of tables, .*not named fields\.$/);
+  assert.equal(opened.broken.text, text);
+  assert.equal(brokenBytes(opened.broken), bytes, "saved as it came until it's edited");
+});
+
 test("the file tree: each file in its folder with its owner tag, main.lua open in the script editor", async () => {
   const t = await openFiles(await designZip(design([TITLE, BOX])));
   assert.equal(t.report.kind, "design");

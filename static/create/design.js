@@ -280,7 +280,8 @@ function tokenize(src) {
   return toks;
 }
 
-function parse(toks) {
+// `at`, when given, keeps each table's entry lines: a list's by index, named fields' by key.
+function parse(toks, at = null) {
   let p = 0;
   const peek = () => toks[p];
   const next = () => toks[p++];
@@ -307,7 +308,7 @@ function parse(toks) {
 
   function table() {
     want("{", "a table");
-    const list = [], map = {};
+    const list = [], map = {}, listLines = [], mapLines = {};
     let hasKeys = false;
     for (;;) {
       const k = peek();
@@ -327,16 +328,19 @@ function parse(toks) {
       if (key === null) {
         if (hasKeys) throw new ReadError(k.line, "A table can't mix a list with named fields.");
         list.push(v);
+        listLines.push(k.line);
       } else {
         if (list.length) throw new ReadError(k.line, "A table can't mix a list with named fields.");
         hasKeys = true;
-        if (v !== null) map[key] = v;
+        if (v !== null) { map[key] = v; mapLines[key] = k.line; }
       }
       const sep = peek();
       if (sep.t === "," || sep.t === ";") { next(); continue; }
       if (sep.t !== "}") throw sep.t === "eof" ? new ReadError(sep.line, "The file ends before a table's closing }.") : plainOnly(sep);
     }
-    return hasKeys ? map : list;
+    const out = hasKeys ? map : list;
+    at?.set(out, hasKeys ? mapLines : listLines);
+    return out;
   }
 
   const first = next();
@@ -348,13 +352,60 @@ function parse(toks) {
   return design;
 }
 
+const isTable = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * The first place `design` isn't the shape the editor writes and the runtime walks, as
+ * { line, message }, or null. Elements, rules and counters are lists (Lua's { ... } with no named
+ * fields) of tables, as are an element's states and its feed's line, and a rule's actions; a feed
+ * is a table. The runtime walks each list with ipairs, so named fields are never read, a nil ends
+ * the list early, and an entry that isn't a table stops the pack. An empty table ({}) reads as an
+ * empty list, so where a table is wanted it is made one here: it writes back as {} all the same.
+ * `at` holds the lines parse kept.
+ */
+function shapeProblem(design, at) {
+  const lineOf = (t, k, fallback) => at.get(t)?.[k] ?? fallback;
+  // An empty list where a table is wanted: the same {} in Lua.
+  const tableAt = (owner, key) => {
+    if (Array.isArray(owner[key]) && !owner[key].length) owner[key] = {};
+    return owner[key];
+  };
+  // The list at owner[key] (name, as Lua writes its path) and each of its entries a table; `inner`
+  // checks an entry further.
+  const list = (owner, key, name, line, inner = () => null) => {
+    const v = owner[key];
+    if (v === undefined) return null;
+    const here = lineOf(owner, key, line);
+    if (!Array.isArray(v)) return { line: here, message: `${name} is a list of tables, { { ... }, { ... } }${isTable(v) ? ", not named fields" : ""}.` };
+    for (let i = 0; i < v.length; i++) {
+      const x = tableAt(v, i);
+      const there = lineOf(v, i, here);
+      if (!isTable(x)) return { line: there, message: `${name}[${i + 1}] is ${x === null ? "nil" : "not a table"}: each entry of ${name} is a table, { ... }.` };
+      const problem = inner(x, `${name}[${i + 1}]`, there);
+      if (problem) return problem;
+    }
+    return null;
+  };
+  const element = (e, name, line) => {
+    const states = list(e, "states", `${name}.states`, line);
+    if (states) return states;
+    if (e.feed === undefined) return null;
+    const feed = tableAt(e, "feed");
+    if (!isTable(feed)) return { line: lineOf(e, "feed", line), message: `${name}.feed is a table, { line = { ... } }.` };
+    return list(feed, "line", `${name}.feed.line`, lineOf(e, "feed", line));
+  };
+  const rule = (r, name, line) => list(r, "actions", `${name}.actions`, line);
+  return list(design, "elements", "elements", 1, element) || list(design, "rules", "rules", 1, rule) || list(design, "counters", "counters", 1);
+}
+
 /**
  * Read the text of a design.lua. Returns { ok: true, design } or { ok: false, line, message }.
  * Nothing in it is run.
  */
 export function readDesign(src) {
   try {
-    const design = parse(tokenize(src));
+    const at = new WeakMap();
+    const design = parse(tokenize(src), at);
     if (Array.isArray(design) || typeof design !== "object")
       return { ok: false, line: 1, message: "A design file returns one table of named fields." };
     if (design.format !== DESIGN_FORMAT) {
@@ -362,6 +413,10 @@ export function readDesign(src) {
         return { ok: false, line: 1, message: `This design was made by a newer pack creator (format ${design.format}); this one reads format ${DESIGN_FORMAT}.` };
       return { ok: false, line: 1, message: `A design needs format = ${DESIGN_FORMAT}.` };
     }
+    // A hand-written design the editor and the runtime can't walk: said, with its line, so it's
+    // fixed in the file, never taken apart and written back another way.
+    const shape = shapeProblem(design, at);
+    if (shape) return { ok: false, ...shape };
     // The pack's id, written at each save (withPack), is the pack's, not the design's.
     delete design.pack;
     return { ok: true, design };
