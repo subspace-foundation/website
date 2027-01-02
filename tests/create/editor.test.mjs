@@ -9,6 +9,7 @@ import { layoutBoxes, offScreen, offScreenAnywhere } from "../../static/create/l
 import { writeDesign, readDesign, RUNTIME_VERSION } from "../../static/create/design.js";
 import { loadLook } from "../../static/create/look.js";
 import { withLookDefaults } from "../../static/create/bind.js";
+import { newRule, ruleProblems } from "../../static/create/rules.js";
 import { png } from "./png.mjs";
 
 const blank = () => ({ format: 1, runtime: "1.1.0", elements: [], counters: [], rules: [] });
@@ -547,6 +548,21 @@ test("rules: add, select, move, remove, with undo", () => {
   assert.deepEqual(ed.rules.map((r) => r.id), ["r1"]);
 });
 
+test("a custom moment cleared stays the rule's moment, as '': the design reads back, and the rule names the problem", () => {
+  const ed = new Editor(blank());
+  const i = ed.addRule(newRule("custom", ed.design));
+  assert.equal(typeof ed.design.rules[i].when, "string");
+  ed.setRule(i, "when", "");
+  assert.equal(ed.design.rules[i].when, "");
+  const back = readDesign(writeDesign(ed.design));
+  assert.equal(back.ok, true, back.message);
+  assert.equal(back.design.rules[i].when, "");
+  assert.ok(ruleProblems(ed.design).some((p) => p.field === "when" && /^Name the moment/.test(p.message)));
+  ed.setRule(i, "title", "x");
+  ed.setRule(i, "title", "");
+  assert.equal("title" in ed.design.rules[i], false, "any other field cleared goes");
+});
+
 test("rules: typing in a field is one undo step; conditions clear to nothing", () => {
   const ed = new Editor(whenDesign());
   ed.addRule({ id: "r1", when: "chat.arena", cond: { contains: "" }, actions: [] });
@@ -707,13 +723,20 @@ test("a hand-written pivot or frame that isn't a list lays out as the runtime dr
   const mid = box({ scale: 2 });
   assert.deepEqual([mid.x, mid.y, mid.w, mid.h], [80, 90, 80, 40], "scaled about the middle");
   assert.deepEqual([box({ scale: 2, pivot: [0, 0] }).x, box({ scale: 2, pivot: [0, 0] }).y], [100, 100], "a pivot of its own");
-  for (const pivot of [5, "a", { x: 0 }, [0], ["a", "b"]]) {
+  for (const pivot of [5, "a", "00", { x: 0 }, [], ["a", "b"], ["", " "]]) {
     const b = box({ scale: 2, pivot });
     assert.deepEqual([b.x, b.y, b.w, b.h], [mid.x, mid.y, mid.w, mid.h], JSON.stringify(pivot));
+  }
+  // Each number on its own, as the runtime's tonumber: text that is a number counts.
+  for (const [pivot, at] of [[[0], [100, 90]], [[0, "x"], [100, 90]], [["0", "0"], [100, 100]], [["x", 1], [80, 80]]]) {
+    const b = box({ scale: 2, pivot });
+    assert.deepEqual([b.x, b.y], at, JSON.stringify(pivot));
   }
   // An image's frame: a list gives its size; anything else is the whole image.
   const images = { "i.png": { width: 64, height: 48 } };
   const img = (src) => layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "i.png", anchor: "top-left", x: 0, y: 0, opts: src === undefined ? {} : { src } }] }, { ...screen, images })[0];
   assert.deepEqual([img([0, 0, 16, 8]).w, img([0, 0, 16, 8]).h], [16, 8]);
+  assert.deepEqual([img([0, 0, "16", "8"]).w, img([0, 0, "16", "8"]).h], [16, 8], "text that is a number");
+  assert.deepEqual([img([0, 0, "a", null]).w, img([0, 0, "a", null]).h], [32, 32], "as the runtime: no size of its own");
   for (const src of [undefined, "abcd", 5, { x: 0 }]) assert.deepEqual([img(src).w, img(src).h], [64, 48], String(JSON.stringify(src)));
 });

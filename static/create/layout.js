@@ -50,6 +50,12 @@ export function panelRect(g, width, height) {
  * [{ id, layer, kind, x, y, w, h, rough, line? }]. World and under elements are placed about the
  * middle of the screen, where your ship is. `images` maps an image path to { width, height }.
  */
+// A number as the runtime reads one (tonumber): a number, or text that is one; else undefined.
+const num = (v) => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+};
+
 export function layoutBoxes(design, { width, height, images = {} }) {
   // A value from the look is laid out at its default (the setting's, written beside it).
   const els = withDefaults(design).elements || [];
@@ -104,7 +110,7 @@ export function layoutBoxes(design, { width, height, images = {} }) {
         const img = images[e.asset];
         // A frame is a list, { x, y, w, h }; anything else is the whole image, as the runtime takes it.
         const src = Array.isArray(o.src) ? o.src : null;
-        const iw = src ? src[2] : img?.width, ih = src ? src[3] : img?.height;
+        const iw = src ? num(src[2]) : img?.width, ih = src ? num(src[3]) : img?.height;
         if (!w) w = iw || 32;
         if (!h) h = ih || 32;
         rough = !img && !src;
@@ -112,9 +118,10 @@ export function layoutBoxes(design, { width, height, images = {} }) {
       left = x - fx * w;
       top = y - fy * h;
       if (s !== 1) {
-        // A pivot is two numbers, { px, py }; anything else (written by hand) pivots on the middle.
-        const pivot = Array.isArray(o.pivot) && typeof o.pivot[0] === "number" && typeof o.pivot[1] === "number";
-        const [px, py] = pivot ? o.pivot : [0.5, 0.5];
+        // A pivot is two numbers, { px, py }; one that isn't a number (written by hand) is the
+        // middle on that axis, and a pivot that isn't a list the middle on both, as the runtime takes it.
+        const pivot = Array.isArray(o.pivot) ? o.pivot : [];
+        const px = num(pivot[0]) ?? 0.5, py = num(pivot[1]) ?? 0.5;
         left += (w - w * s) * px;
         top += (h - h * s) * py;
         w *= s;

@@ -670,9 +670,11 @@ export class Editor {
     return true;
   }
 
-  /** Sets a field of a rule: "when", "title", "cond.contains". Typing in one is one undo step. */
+  /** Sets a field of a rule: "when", "title", "cond.contains". Typing in one is one undo step.
+   *  A field cleared goes, but a rule's when stays, as '': every rule has one (the runtime files
+   *  rules by it), and the rule's problems ask for a name. */
   setRule(i, path, value) {
-    if (value === null || value === "") value = undefined;
+    if (value === null || (value === "" && path !== "when")) value = undefined;
     this.change((d) => { if (d.rules?.[i]) setPath(d.rules[i], path, value); }, { merge: `rule:${i}:${path}` });
   }
 

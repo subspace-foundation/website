@@ -218,8 +218,6 @@ export function lookReasons(el, issue) {
     el("ul", { class: "c2-lreasons" }, ...issue.messages.map((m) => el("li", { class: "c2-msg err", textContent: m }))));
 }
 
-/** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
- *  child does, except a feed, whose lines have their own (feed.life and feed.fade). */
 /**
  * The frame picker's choices for an image's frame (opts.src) among `frames` (each [x, y, w, h]):
  * the whole image, each frame, and the frame as it is as Custom when it's none of them, with the
@@ -232,6 +230,8 @@ export function frameChoices(frames, value) {
   return { choices, picked: value ? (n >= 0 ? String(n) : "custom") : "" };
 }
 
+/** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
+ *  child does, except a feed, whose lines have their own (feed.life and feed.fade). */
 export const hasTurnTiming = (e, parent) => !!parent?.one_at_a_time && e.kind !== "feed";
 const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "Under"]];
 
