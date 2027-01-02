@@ -21,6 +21,15 @@ import { TONES, wavBytes, wavePlayer, soundPath, oggPath, risingNote } from "./s
 const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended: "down", goal: "chime",
   mykill: "up", mydeath: "down", streak: "chime", otherkill: "blip", flag: "chime", enter: "ding", message: "ding", key: "blip" };
 
+// The look keys a design binds, worked out once per design (each settings run's listener asks).
+const boundKeys = new WeakMap();
+function lookKeysOf(design) {
+  if (!boundKeys.has(design)) boundKeys.set(design, new Set([...JSON.stringify(design).matchAll(/"look":"([^"]+)"/g)].map((m) => m[1])));
+  return boundKeys.get(design);
+}
+// Each panel's own undo step: a second run straight after the first is a step of its own.
+let panels = 0;
+
 /**
  * The recipe panel. `host` is the column it draws in; `ed()` the editor. The rest come from the
  * editor page: `putFiles(list)` and `dropFiles(paths)` change the pack's files, `fonts()` lists the
@@ -227,7 +236,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     // Nothing of this recipe's in the look or waiting for Redo (a closed run, long after): nothing to do.
     const keys = new Set(builds.flatMap((b) => (b.settings ?? []).map((r) => r.key)));
     if (!rows.some((r) => keys.has(r?.key)) && ![...droppedRows.keys()].some((k) => keys.has(k))) return;
-    const bound = new Set([...JSON.stringify(ed().design).matchAll(/"look":"([^"]+)"/g)].map((m) => m[1]));
+    const bound = lookKeysOf(ed().design);
     const have = new Map(rows.map((r) => [r?.key, r]));
     const shownIf = new Set(rows.map((r) => r?.show_if?.key).filter((k) => typeof k === "string"));
     const lua = Object.values(ed().scripts ?? {}).filter((x) => typeof x === "string").join("\n");
@@ -237,6 +246,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const now = have.get(r.key);
       if (now && !named(r.key) && canon(now) === canon(r)) { drop.add(r.key); droppedRows.set(r.key, r); }
     }
+    // One the look has again (the author's own, say) is no longer waiting for Redo.
+    for (const k of [...droppedRows.keys()]) if (have.has(k) && !drop.has(k)) droppedRows.delete(k);
     const add = [...droppedRows].filter(([k]) => bound.has(k) && !have.has(k)).map(([, r]) => r);
     for (const r of add) droppedRows.delete(r.key);
     if (drop.size) dropSettings([...drop]);
@@ -251,6 +262,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       syncSettings();
     });
   }
+  const undoKey = `recipe:${recipe.id}:${++panels}`;
   const stopSync = ed().onChange((kind) => {
     if (kind !== "design") return;
     if (applying) return; // the rebuild records its state and brings its own files in
@@ -374,7 +386,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           const next = applyRecipe(d, p, before);
           for (const k of Object.keys(d)) delete d[k];
           Object.assign(d, next);
-        }, { merge: `recipe:${recipe.id}` });
+        }, { merge: undoKey });
       } finally { applying = false; }
       // A build changed by hand is the author's now, its ids with it. The split's undo step starts at
       // the editor's last past state: `from`, or where the step it joined starts (a file edited by

@@ -1839,15 +1839,20 @@ export const settingName = (a, w) => (typeof a.names?.[w.id] === "string" ? a.na
 /**
  * Where each wanted setting goes, beside the look's rows `look` (the `[[setting]]` tables, `before`'s
  * own left out: a build makes those again): { keys: Map(want id -> { key, reused, default }), rows
- * (the new rows, in order), theirs (the rows it keeps) }. A setting the author has with the key and
- * type it wants is used as it is, with its own default; any other gets a key no row has.
+ * (the new rows, in order), theirs (the rows it keeps), kept (`before`'s rows these answers don't
+ * make again: still in the look while something else names them) }. A setting the author has with
+ * the key and type it wants is used as it is, with its own default; any other gets a key no row has.
  */
 export function settingKeys(design, a, before = null, look = []) {
   const mine = new Set(before?.settings || []);
-  const theirs = (Array.isArray(look) ? look : []).filter((r) => r && typeof r === "object" && !mine.has(r.key));
+  const rowsNow = (Array.isArray(look) ? look : []).filter((r) => r && typeof r === "object");
+  const theirs = rowsNow.filter((r) => !mine.has(r.key));
+  const wants = settingWants(design, a, before);
+  const wanted = new Set(wants.map((w) => freeKey(w.key, [])));
+  const kept = rowsNow.filter((r) => mine.has(r.key) && !wanted.has(r.key));
   const player = a.who !== "everyone";
   const keys = new Map(), rows = [], taken = [...theirs], used = new Set();
-  for (const w of settingWants(design, a, before)) {
+  for (const w of wants) {
     const want = freeKey(w.key, []);
     // One per team can't back a Shown while, nor take one colour: it's left to the author.
     const same = !used.has(want) && theirs.find((r) => r.key === want && r.type === w.type && r.per_team === undefined);
@@ -1857,14 +1862,15 @@ export function settingKeys(design, a, before = null, look = []) {
       used.add(want);
       continue;
     }
-    const key = freeKey(w.key, taken);
+    // A kept row of its own type is the one it makes again, in place; one of another type it keeps clear of.
+    const key = freeKey(w.key, [...taken, ...kept.filter((r) => r.type !== w.type)]);
     const row = { key, type: w.type, name: settingName(a, w), default: w.value, ...(player ? { player: true } : {}) };
     taken.push(row);
     rows.push(row);
     used.add(key);
     keys.set(w.id, { key, reused: false, default: w.value, name: row.name });
   }
-  return { keys, rows, theirs };
+  return { keys, rows, theirs, kept };
 }
 
 /**
@@ -1885,8 +1891,8 @@ export function settingsProblems(a, { design = null, before = null, look = [] } 
     out.parts = "The design has no HUD part players can move yet. Make one with another recipe (a timer, a banner, a feed), or make a group on the HUD that players can move.";
   } else if (!wants.length) out.parts = "Pick something players can change.";
   if (!wants.length) return out;
-  const { keys, rows, theirs } = settingKeys(design, a, before, look);
-  const all = theirs.length + rows.length;
+  const { keys, rows, theirs, kept } = settingKeys(design, a, before, look);
+  const all = theirs.length + kept.length + rows.length;
   if (all > LIMITS.settings) out.parts = `The look holds ${LIMITS.settings} settings at most, and this makes ${all}: pick fewer, or delete some on the Look tab.`;
   const named = new Map();
   for (const w of wants) {

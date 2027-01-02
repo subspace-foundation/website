@@ -6,7 +6,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument, tick, El } from "./dom.mjs";
-import { PLAYER_SETTINGS, SETTING_NAME, settingParts, settingWants, settingsProblems, unpatch, applyRecipe, partIds } from "../../static/create/recipes.js";
+import { PLAYER_SETTINGS, SETTING_NAME, settingParts, settingWants, settingKeys, settingsProblems, unpatch, applyRecipe, partIds } from "../../static/create/recipes.js";
 import { createRecipePanel } from "../../static/create/recipe-page.js";
 import { loadLook, LIMITS } from "../../static/create/look.js";
 import { Editor, runtimeNeeded } from "../../static/create/editor.js";
@@ -120,6 +120,14 @@ test("a field changed by hand since a build is the author's: taking the build ba
   assert.equal(el(back, "timer").shown_if, undefined);
 });
 
+test("a row of its own kept in the look is made again in place, and one of another type is kept clear of", () => {
+  const a = answers({ picks: { timer: { hide: true } } });
+  const author = { key: "show_timer", type: "color", name: "Theirs", default: "#FFFFFF" }; // not a bool: not reused
+  const keyOf = (kept) => settingKeys(DESIGN, a, { settings: [kept.key] }, [author, kept]).rows[0].key;
+  assert.equal(keyOf({ key: "show_timer_2", type: "bool", name: "Show timer", default: true }), "show_timer_2", "its own again");
+  assert.equal(keyOf({ key: "show_timer_2", type: "color", name: "Odd", default: "#000000" }), "show_timer_3", "never over another type");
+});
+
 test("its checks: something to change, names players can tell apart, and the look's count", () => {
   const p = (a, ctx = {}) => settingsProblems(answers(a), { design: DESIGN, look: [], ...ctx });
   assert.deepEqual(settingsProblems(answers()), {}, "nothing to check against without the design");
@@ -142,6 +150,14 @@ test("its checks: something to change, names players can tell apart, and the loo
     `The look holds ${LIMITS.settings} settings at most, and this makes ${LIMITS.settings + 1}: pick fewer, or delete some on the Look tab.`);
   assert.equal(p(one, { look: [...full(LIMITS.settings - 1), { key: "show_timer", type: "bool", name: "T", default: true }] }).parts, undefined,
     "a setting it uses adds nothing");
+  // Its own row these answers don't make again, still in the look (another setting names it), still counts.
+  const mineNow = [{ key: "show_timer", type: "bool", name: "Show timer", default: true, player: true },
+    { key: "timer_colour", type: "color", name: "Timer colour", default: "#FFD040", player: true }];
+  const before = { settings: ["show_timer", "timer_colour"] };
+  assert.equal(p(one, { before, look: [...full(LIMITS.settings - 2), ...mineNow] }).parts, undefined, "32: it fits");
+  assert.equal(p({ picks: { timer: { hide: true }, feed: { hide: true } } }, { before, look: [...full(LIMITS.settings - 2), ...mineNow] }).parts,
+    `The look holds ${LIMITS.settings} settings at most, and this makes ${LIMITS.settings + 1}: pick fewer, or delete some on the Look tab.`,
+    "timer_colour stays, so the feed's is one too many");
 });
 
 // ---- in the panel ----------------------------------------------------------------------------------
@@ -268,6 +284,45 @@ test("a second run on the pack: Redo brings back its row, not the first run's", 
   assert.deepEqual(two.keys(), []);
   two.ed.redo();
   assert.deepEqual(two.rows.now.map((r) => [r.key, r.name]), [["show_timer", "Clock on"]], "the second run's row");
+});
+
+test("a second run straight after the first is an undo step of its own", async () => {
+  const click = async (t, text) => { await t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text).click(); await t.settle(); };
+  const one = panel();
+  await one.settle();
+  await one.tickBox("timer: Players can hide it");
+  await click(one, "Next");
+  await click(one, "Next");
+  await click(one, "Next");
+  await click(one, "Finish");
+  await click(one, "Back to the editor");
+  const two = panel([], one);
+  await two.settle();
+  await two.tickBox("feed: Players can hide it");
+  assert.deepEqual(two.keys(), ["show_timer", "show_feed"]);
+  two.ed.undo();
+  assert.deepEqual(two.keys(), ["show_timer"], "Undo takes back the second run only");
+  two.ed.undo();
+  assert.deepEqual(two.keys(), []);
+});
+
+test("a row taken away waits for Redo only until the look has that key again", async () => {
+  const click = async (t, text) => { await t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text).click(); await t.settle(); };
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  for (let i = 0; i < 3; i++) await click(t, "Next");
+  await click(t, "Finish");
+  await click(t, "Back to the editor");
+  t.ed.undo();
+  assert.ok(t.droppedRows.has("show_timer"), "waiting for Redo");
+  // The author makes their own show_timer, then binds it by hand.
+  t.rows.now.push({ key: "show_timer", type: "bool", name: "Mine", default: true });
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").shown_if = { look: "show_timer", equals: true, default: true }; });
+  assert.equal(t.droppedRows.has("show_timer"), false, "theirs now: nothing waits");
+  t.rows.now = [];
+  t.ed.change((d) => { d.elements.find((e) => e.id === "feed").visible = "shown"; });
+  assert.deepEqual(t.keys(), [], "deleting theirs doesn't bring the recipe's old row back");
 });
 
 test("after Back to the editor the rows still follow Undo and Redo", async () => {
