@@ -119,7 +119,7 @@ export function mount(doc = document, env = {}) {
     return null;
   };
   // Back to the same line's same link or button; if that line has left the list, the line now in
-  // its place (or the last one); if the list is empty, its heading, or the friends heading.
+  // its place (or the last one); if the list is empty (and so hidden), the friends heading.
   // HTMLCollection and NodeList have no find: arrays are made first.
   const refocus = (at) => {
     if (!at) return;
@@ -131,8 +131,7 @@ export function mount(doc = document, env = {}) {
       (ts.find((t) => kindOf(t) === at.kind) || ts[0]).focus();
       return;
     }
-    const head = $(`${at.list}-sec`) && !$(`${at.list}-sec`).hidden ? $(`${at.list}-h`) : $("#fr-friends-h");
-    head.focus();
+    $("#fr-friends-h").focus();
   };
 
   // Every change answers with the whole list; show it, and the service's words. The same list
@@ -208,12 +207,12 @@ export function mount(doc = document, env = {}) {
     if (r.status === 401) return signedOut();
     if (!r.ok) {
       done(messageFor(r));
-      return load();
+      return load({ after: true });
     }
     ticket += 1;
     done(r.data && r.data.message, "ok");
     if (r.data && r.data.list) show(r.data.list);
-    else await load();
+    else await load({ after: true });
   }
 
   $("#fr-add").addEventListener("submit", async (e) => {
@@ -259,14 +258,14 @@ export function mount(doc = document, env = {}) {
     $("#fr-name").value = "";
     done(r.data && r.data.message, "ok");
     if (r.data && r.data.list) show(r.data.list);
-    else await load();
+    else await load({ after: true });
   });
 
   // The account's names for "As", from a read of /api/me. A failed read keeps the names it had
   // (asking must never fall back to whichever name the service would pick); true once known.
   // With two or more the picker starts on "Choose a name" and keeps the last one chosen; if the
   // chosen name leaves the account, the page says so rather than picking another.
-  function takeNames(me) {
+  function takeNames(me, after = false) {
     const names = me.ok && me.data && Array.isArray(me.data.names)
       ? me.data.names.map((n) => (typeof n === "string" ? n : n && n.name)).filter(Boolean) : [];
     if (names.length && names.join("\n") !== myNames.join("\n")) {
@@ -281,7 +280,8 @@ export function mount(doc = document, env = {}) {
           ? `${was} is no longer one of your pilot names. Choose which name asks.`
           : `${was} is no longer one of your pilot names. Asks now come from ${myNames[0]}.`;
         const msg = $("#fr-msg");
-        if (msg.dataset.kind === "err" && msg.textContent) say(msg, `${msg.textContent} ${notice}`);
+        // After a change, its answer stays and the notice joins it; otherwise the notice stands alone.
+        if (after && msg.textContent) say(msg, `${msg.textContent} ${notice}`, msg.dataset.kind);
         else say(msg, notice, "info");
       }
     }
@@ -291,7 +291,7 @@ export function mount(doc = document, env = {}) {
   }
 
   // The list, and the account's own names for "As". A read that an action overtook is dropped.
-  async function load() {
+  async function load({ after = false } = {}) {
     const mine = ++ticket;
     const [r, me] = await Promise.all([call("/api/me/friends"), call("/api/me")]);
     if (mine !== ticket || busy) return;
@@ -300,7 +300,7 @@ export function mount(doc = document, env = {}) {
       if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${messageFor(r)}`);
       return;
     }
-    takeNames(me);
+    takeNames(me, after);
     say($("#fr-state"), "");
     $("#fr-signin").hidden = true;
     $("#fr-page").hidden = false;

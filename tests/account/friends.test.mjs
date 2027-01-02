@@ -700,13 +700,57 @@ test("the name-left notice is added to an error just shown, not put in its place
   assert.equal(p.$("#fr-msg").dataset.kind, "err");
 });
 
-test("on its own the name-left notice is guidance, not an error", async () => {
+test("on its own the name-left notice is guidance, not an error, even after an old error", async () => {
   let me = ME2;
   const f = routes({ "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, () => me] });
   const p = await openFriends(mount, f);
   p.$("#fr-as").value = "Star";
+  await p.$("#fr-add").fire("submit"); // "Type a pilot name first."
+  assert.equal(p.$("#fr-msg").dataset.kind, "err");
   me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] };
   p.timers[0].fn();
   await settle();
   assert.equal(p.$("#fr-msg").dataset.kind, "info");
+});
+
+test("when the last line leaves, focus goes to the new last line", async () => {
+  let list = { ...EMPTY, outgoing: [{ name: "Rigel", as: "Nova", since: 1 }, { name: "Orion", as: "Nova", since: 2 }] };
+  const f = routes({ "GET /api/me/friends": [200, () => list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  buttonIn(p.$("#fr-outgoing").children[1], "Withdraw").focus();
+  list = { ...EMPTY, outgoing: [{ name: "Rigel", as: "Nova", since: 1 }] };
+  p.timers[0].fn();
+  await settle();
+  assert.ok(p.doc.activeElement === buttonIn(p.$("#fr-outgoing").children[0], "Withdraw"), "Rigel's Withdraw");
+});
+
+test("a change's own answer stays when its follow-up read finds the chosen name gone", async () => {
+  let me = ME2;
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, () => me],
+    "DELETE /api/me/friends/Rigel?as=Nova": [200, { message: "Your request to Rigel is withdrawn." }],
+  });
+  const p = await openFriends(mount, f);
+  p.$("#fr-as").value = "Star";
+  me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] };
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent,
+    "Your request to Rigel is withdrawn. Star is no longer one of your pilot names. Choose which name asks.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "ok");
+});
+
+test("an ask's own answer stays when its follow-up read finds the chosen name gone", async () => {
+  let me = ME2;
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, () => me],
+    "POST /api/me/friends": [200, () => { me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] }; return { message: "Asked Comet to be friends.", state: "asked" }; }],
+  });
+  const p = await openFriends(mount, f);
+  p.$("#fr-as").value = "Star";
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent,
+    "Asked Comet to be friends. Star is no longer one of your pilot names. Choose which name asks.");
 });

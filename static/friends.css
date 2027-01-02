@@ -18,6 +18,8 @@
 .fr-page > .hint:empty { display: none; }
 .fr-page .set-sec { margin-top: 32px; padding-top: 28px; }
 .fr-page .set-sec .sec-head .h2 { font-size: 20px; }
+/* focus lands on the friends heading when a refresh empties the list it was in: no ring there */
+.fr-page .sec-head .h2:focus { outline: none; }
 
 /* one line per friend or request */
 .fr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

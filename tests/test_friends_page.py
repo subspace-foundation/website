@@ -74,7 +74,7 @@ class FriendsPage(unittest.TestCase):
         # The node tests' stand-in DOM uses arrays; a browser's children and querySelectorAll are
         # HTMLCollection and NodeList, which have no find, map, filter, some or every.
         js = FRIENDS_JS.read_text()
-        bad = re.findall(r"(?:\.children|querySelectorAll\([^)]*\))\.(?:find|map|filter|some|every|reduce)\(", js)
+        bad = re.findall(r"(?:\.children|querySelectorAll\([^)]*\))\.(?:find|map|filter|some|every|reduce|entries)\(", js)
         self.assertEqual(bad, [])
         self.assertIn("Array.from($(at.list).children)", js)
 
