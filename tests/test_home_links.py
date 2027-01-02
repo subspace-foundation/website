@@ -84,7 +84,8 @@ class AccountMenu(unittest.TestCase):
         menu = menu[:menu.index("</div>")]
         links = re.findall(r'<a href="([^"]+)">([^<]+)</a>', menu)
         self.assertEqual(links, [("/my-arenas/", "My arenas"), ("/zones/", "My zones"),
-                                 ("/armory/", "My Armory"), ("/settings/", "Account")])
+                                 ("/armory/", "My Armory"), ("/friends/", "Friends"),
+                                 ("/settings/", "Account")])
         self.assertIn('<button type="button" class="acct-out">Sign out</button>', menu)
 
     def test_site_js_opens_and_closes_the_menu(self):

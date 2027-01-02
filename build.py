@@ -3136,6 +3136,8 @@ ACCOUNT_PAGES = (
     # Public (no sign-in): a pilot's profile and wall, /pilot/?name=<name>, from /api/profiles/<name>
     # (static/profile.js); its owner edits it there and signed-in pilots write on the wall.
     ("pilot", "pilot.html", "Pilot"),
+    # Signed in: the account's friends and requests, from /api/me/friends (static/friends.js).
+    ("friends", "friends.html", "Friends"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
 # to the account service from the browser, so without a script there is nothing they can do.
@@ -3148,7 +3150,10 @@ PAGE_NOJS = {"arenas": ('<p class="acct-nojs notice">This page needs JavaScript:
                         'for this site and reload the page.</p>'),
              "pilot": ('<p class="acct-nojs notice">This page needs JavaScript: it reads the pilot\'s '
                        'profile and wall from the site in your browser. Turn JavaScript on for this '
-                       'site and reload the page.</p>')}
+                       'site and reload the page.</p>'),
+             "friends": ('<p class="acct-nojs notice">This page needs JavaScript: it reads your friends '
+                         'and requests from the site in your browser. Turn JavaScript on for this site '
+                         'and reload the page.</p>')}
 
 
 # The admin pages: (page, title). Their text is in admin-pages/<page>.html, which the site service
@@ -3190,7 +3195,7 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
         cur = ' aria-current="page"' if active == href or (href != "/" and active.startswith(href)) else ""
         nav.append(f'<a href="{href}"{cur}>{label}</a>')
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
-    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/my-arenas/", "/armory/")) and active != WORMHOLE_PAGE
+    on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/my-arenas/", "/armory/", "/friends/")) and active != WORMHOLE_PAGE
     cur = ' aria-current="page"' if on_acct else ""
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     nav.append(ACCOUNT_MENU)
@@ -3210,6 +3215,7 @@ ACCOUNT_MENU = ('<div class="acct-menu" id="acct-menu" hidden>'
                 '<a href="/my-arenas/">My arenas</a>'
                 '<a href="/zones/">My zones</a>'
                 '<a href="/armory/">My Armory</a>'
+                '<a href="/friends/">Friends</a>'
                 '<a href="/settings/">Account</a>'
                 '<button type="button" class="acct-out">Sign out</button>'
                 '<p class="acct-menu-msg" role="status"></p></div>')
