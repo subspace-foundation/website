@@ -232,6 +232,7 @@ export function copyId(id, taken) {
 
 /** A moment with its number stepped (key.F2 → key.F3, every.5 → every.6, counter.round2.end), or as it was. */
 function stepMoment(when, counterIds) {
+  if (typeof when !== "string") return when; // written by hand: nothing to step
   let m = /^key\.F(\d+)$/.exec(when);
   if (m) return Number(m[1]) < 12 ? `key.F${Number(m[1]) + 1}` : when;
   m = /^every\.(\d+)$/.exec(when);

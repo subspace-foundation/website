@@ -563,6 +563,14 @@ test("a custom moment cleared stays the rule's moment, as '': the design reads b
   assert.equal("title" in ed.design.rules[i], false, "any other field cleared goes");
 });
 
+test("duplicate with step: a hand-written moment that isn't text is copied as it is", () => {
+  for (const when of [5, false]) {
+    const ed = new Editor({ ...blank(), rules: [{ id: "r", when, actions: [] }] });
+    ed.duplicateRule(0, { step: true });
+    assert.equal(ed.design.rules[1].when, when, String(when));
+  }
+});
+
 test("rules: typing in a field is one undo step; conditions clear to nothing", () => {
   const ed = new Editor(whenDesign());
   ed.addRule({ id: "r1", when: "chat.arena", cond: { contains: "" }, actions: [] });
@@ -738,5 +746,14 @@ test("a hand-written pivot or frame that isn't a list lays out as the runtime dr
   assert.deepEqual([img([0, 0, 16, 8]).w, img([0, 0, 16, 8]).h], [16, 8]);
   assert.deepEqual([img([0, 0, "16", "8"]).w, img([0, 0, "16", "8"]).h], [16, 8], "text that is a number");
   assert.deepEqual([img([0, 0, "a", null]).w, img([0, 0, "a", null]).h], [32, 32], "as the runtime: no size of its own");
+  // The box is a guess (rough) where its size is: no image, or a frame without its numbers.
+  assert.equal(img(undefined).rough, false);
+  assert.equal(img([0, 0, 16, 8]).rough, false);
+  assert.equal(img([0, 0, "a", null]).rough, true);
+  assert.equal(img([0, 0, 16, "b"]).rough, true);
+  const unknown = layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "x.png", anchor: "top-left", x: 0, y: 0, opts: {} }] }, { ...screen, images })[0];
+  assert.equal(unknown.rough, true, "an image not in the pack");
+  const framed = layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "x.png", anchor: "top-left", x: 0, y: 0, opts: { src: [0, 0, 16, 8] } }] }, { ...screen, images })[0];
+  assert.equal(framed.rough, false, "a frame gives the size without the image");
   for (const src of [undefined, "abcd", 5, { x: 0 }]) assert.deepEqual([img(src).w, img(src).h], [64, 48], String(JSON.stringify(src)));
 });

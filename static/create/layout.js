@@ -113,7 +113,8 @@ export function layoutBoxes(design, { width, height, images = {} }) {
         const iw = src ? num(src[2]) : img?.width, ih = src ? num(src[3]) : img?.height;
         if (!w) w = iw || 32;
         if (!h) h = ih || 32;
-        rough = !img && !src;
+        // A guess, where the size comes from neither the image nor a frame's numbers.
+        rough = src ? iw === undefined || ih === undefined : !img;
       }
       left = x - fx * w;
       top = y - fy * h;
