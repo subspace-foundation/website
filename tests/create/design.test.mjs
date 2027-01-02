@@ -51,19 +51,23 @@ test("a hand-written design the editor and the runtime can't walk is a read prob
   const read = (body) => readDesign(`return {\n  format = 1,\n${body}\n}`);
   const cases = [
     // [what's written, its line, what's said]
-    ["  elements = { a = { id = 'a', kind = 'text' } },", 3, /^elements is a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}, not named fields\.$/],
-    ["  rules = 'none',", 3, /^rules is a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}\.$/],
-    ["  counters = 4,", 3, /^counters is a list of tables/],
-    ["  elements = {\n    { id = 'a', kind = 'text' },\n    3,\n  },", 5, /^elements\[2\] is not a table: each entry of elements is a table, \{ \.\.\. \}\.$/],
-    ["  rules = {\n    { id = 'r', when = 'load' },\n    nil,\n  },", 5, /^rules\[2\] is nil: each entry of rules is a table/],
+    ["  elements = { a = { id = 'a', kind = 'text' } },", 3, /^elements should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}, not named fields\.$/],
+    ["  rules = 'none',", 3, /^rules should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}\.$/],
+    ["  counters = 4,", 3, /^counters should be a list of tables/],
+    ["  elements = {\n    { id = 'a', kind = 'text' },\n    3,\n  },", 5, /^elements\[2\] is not a table, but each entry of elements should be a table, \{ \.\.\. \}\.$/],
+    ["  rules = {\n    { id = 'r', when = 'load' },\n    nil,\n  },", 5, /^rules\[2\] is nil, but each entry of rules should be a table/],
     ["  counters = { 'k' },", 3, /^counters\[1\] is not a table/],
-    ["  rules = {\n    { id = 'r', when = 'load',\n      actions = { a = { act = 'hide' } } },\n  },", 5, /^rules\[1\]\.actions is a list of tables, .*not named fields\.$/],
+    ["  rules = {\n    { id = 'r', when = 'load',\n      actions = { a = { act = 'hide' } } },\n  },", 5, /^rules\[1\]\.actions should be a list of tables, .*not named fields\.$/],
     ["  rules = {\n    { id = 'r', when = 'load', actions = {\n      { act = 'hide' },\n      'show',\n    } },\n  },", 6, /^rules\[1\]\.actions\[2\] is not a table/],
-    ["  elements = {\n    { id = 'a', kind = 'text',\n      states = { hot = { opts = {} } } },\n  },", 5, /^elements\[1\]\.states is a list of tables, .*not named fields\.$/],
+    ["  elements = {\n    { id = 'a', kind = 'text',\n      states = { hot = { opts = {} } } },\n  },", 5, /^elements\[1\]\.states should be a list of tables, .*not named fields\.$/],
     ["  elements = { { id = 'a', kind = 'text', states = { 5 } } },", 3, /^elements\[1\]\.states\[1\] is not a table/],
-    ["  elements = {\n    { id = 'f', kind = 'feed',\n      feed = 'kills' },\n  },", 5, /^elements\[1\]\.feed is a table, \{ line = \{ \.\.\. \} \}\.$/],
-    ["  elements = {\n    { id = 'f', kind = 'feed', feed = {\n      line = { text = 'x' } } },\n  },", 5, /^elements\[1\]\.feed\.line is a list of tables, .*not named fields\.$/],
+    ["  elements = {\n    { id = 'f', kind = 'feed',\n      feed = 'kills' },\n  },", 5, /^elements\[1\]\.feed should be a table, \{ line = \{ \.\.\. \} \}\.$/],
+    ["  elements = {\n    { id = 'f', kind = 'feed', feed = {\n      line = { text = 'x' } } },\n  },", 5, /^elements\[1\]\.feed\.line should be a list of tables, .*not named fields\.$/],
     ["  elements = { { id = 'f', kind = 'feed', feed = { line = { { text = 'a' }, true } } } },", 3, /^elements\[1\]\.feed\.line\[2\] is not a table/],
+    ["  keys = { F1 = true },", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}, not named fields\.$/],
+    ["  keys = 'F1',", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}\.$/],
+    ["  keys = {\n    'F1',\n    2,\n  },", 5, /^keys\[2\] is not a key name, but each entry of keys should be one, like 'F1'\.$/],
+    ["  keys = { 'F1', nil },", 3, /^keys\[2\] is nil, but each entry of keys should be one/],
   ];
   for (const [body, line, said] of cases) {
     const r = read(body);
@@ -74,6 +78,9 @@ test("a hand-written design the editor and the runtime can't walk is a read prob
   // The first problem, in the order elements, rules, counters.
   assert.match(read("  counters = 1,\n  rules = 2,\n  elements = 3,").message, /^elements/);
   assert.match(read("  counters = 1,\n  rules = 2,").message, /^rules/);
+  assert.match(read("  keys = 1,\n  counters = 2,").message, /^counters/);
+  assert.equal(read("  keys = { 'F1', 'F5' },").ok, true);
+  assert.equal(read("  keys = {},").ok, true);
 });
 
 test("an empty table where a table is wanted reads as one, and writes back as {}", () => {

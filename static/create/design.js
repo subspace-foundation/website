@@ -358,10 +358,12 @@ const isTable = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
  * The first place `design` isn't the shape the editor writes and the runtime walks, as
  * { line, message }, or null. Elements, rules and counters are lists (Lua's { ... } with no named
  * fields) of tables, as are an element's states and its feed's line, and a rule's actions; a feed
- * is a table. The runtime walks each list with ipairs, so named fields are never read, a nil ends
- * the list early, and an entry that isn't a table stops the pack. An empty table ({}) reads as an
- * empty list, so where a table is wanted it is made one here: it writes back as {} all the same.
- * `at` holds the lines parse kept.
+ * is a table, and keys a list of key names. The runtime walks each list with ipairs, so named
+ * fields are never read and a nil ends the list early; an element, state, rule, action or counter
+ * that isn't a table stops the pack. (The runtime skips a feed or a feed's part that isn't a table,
+ * but the editor's feed tools don't: it's put right in the file all the same.) An empty table ({})
+ * reads as an empty list, so where a table is wanted it is made one here: it writes back as {} all
+ * the same. `at` holds the lines parse kept.
  */
 function shapeProblem(design, at) {
   const lineOf = (t, k, fallback) => at.get(t)?.[k] ?? fallback;
@@ -376,11 +378,11 @@ function shapeProblem(design, at) {
     const v = owner[key];
     if (v === undefined) return null;
     const here = lineOf(owner, key, line);
-    if (!Array.isArray(v)) return { line: here, message: `${name} is a list of tables, { { ... }, { ... } }${isTable(v) ? ", not named fields" : ""}.` };
+    if (!Array.isArray(v)) return { line: here, message: `${name} should be a list of tables, { { ... }, { ... } }${isTable(v) ? ", not named fields" : ""}.` };
     for (let i = 0; i < v.length; i++) {
       const x = tableAt(v, i);
       const there = lineOf(v, i, here);
-      if (!isTable(x)) return { line: there, message: `${name}[${i + 1}] is ${x === null ? "nil" : "not a table"}: each entry of ${name} is a table, { ... }.` };
+      if (!isTable(x)) return { line: there, message: `${name}[${i + 1}] is ${x === null ? "nil" : "not a table"}, but each entry of ${name} should be a table, { ... }.` };
       const problem = inner(x, `${name}[${i + 1}]`, there);
       if (problem) return problem;
     }
@@ -391,11 +393,20 @@ function shapeProblem(design, at) {
     if (states) return states;
     if (e.feed === undefined) return null;
     const feed = tableAt(e, "feed");
-    if (!isTable(feed)) return { line: lineOf(e, "feed", line), message: `${name}.feed is a table, { line = { ... } }.` };
+    if (!isTable(feed)) return { line: lineOf(e, "feed", line), message: `${name}.feed should be a table, { line = { ... } }.` };
     return list(feed, "line", `${name}.feed.line`, lineOf(e, "feed", line));
   };
   const rule = (r, name, line) => list(r, "actions", `${name}.actions`, line);
-  return list(design, "elements", "elements", 1, element) || list(design, "rules", "rules", 1, rule) || list(design, "counters", "counters", 1);
+  // The keys the runtime binds at load, by name.
+  const keys = () => {
+    const v = design.keys;
+    if (v === undefined) return null;
+    const here = lineOf(design, "keys", 1);
+    if (!Array.isArray(v)) return { line: here, message: `keys should be a list of key names, { 'F1', 'F2' }${isTable(v) ? ", not named fields" : ""}.` };
+    const i = v.findIndex((k) => typeof k !== "string");
+    return i < 0 ? null : { line: lineOf(v, i, here), message: `keys[${i + 1}] is ${v[i] === null ? "nil" : "not a key name"}, but each entry of keys should be one, like 'F1'.` };
+  };
+  return list(design, "elements", "elements", 1, element) || list(design, "rules", "rules", 1, rule) || list(design, "counters", "counters", 1) || keys();
 }
 
 /**
