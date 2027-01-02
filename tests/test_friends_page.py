@@ -76,7 +76,7 @@ class FriendsPage(unittest.TestCase):
         js = FRIENDS_JS.read_text()
         bad = re.findall(r"(?:\.children|querySelectorAll\([^)]*\))\.(?:find|map|filter|some|every|reduce)\(", js)
         self.assertEqual(bad, [])
-        self.assertIn("Array.from($(at.list).children).find(", js)
+        self.assertIn("Array.from($(at.list).children)", js)
 
     def test_talks_only_to_the_friends_routes_and_the_account(self):
         found = set()

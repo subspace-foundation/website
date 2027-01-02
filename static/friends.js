@@ -90,6 +90,7 @@ export function mount(doc = document, env = {}) {
   const button = (text, cls, onClick) => {
     const b = el("button", `btn btn-sm ${cls}`, text);
     b.type = "button";
+    b.disabled = busy;
     b.addEventListener("click", onClick);
     return b;
   };
@@ -101,23 +102,37 @@ export function mount(doc = document, env = {}) {
     return li;
   };
 
-  // Which line's button has keyboard focus: { list, name, as, text }, or null.
-  const focusedButton = () => {
-    for (const list of ["#fr-incoming", "#fr-friends", "#fr-outgoing"]) {
-      for (const li of $(list).children) {
-        for (const b of li.querySelectorAll("button")) {
-          if (b === doc.activeElement) return { list, name: li.dataset.name, as: li.dataset.as, text: b.textContent };
-        }
+  // What a line offers the keyboard: its pilot link, then its buttons. A target is "link" or the
+  // button's words.
+  const LISTS = ["#fr-incoming", "#fr-friends", "#fr-outgoing"];
+  const targets = (li) => [li.querySelector(".fr-name"), ...Array.from(li.querySelectorAll("button"))].filter(Boolean);
+  const kindOf = (t) => (t.tagName === "A" ? "link" : t.textContent);
+  // Which line's link or button has keyboard focus: { list, name, as, kind, index }, or null.
+  const focusedTarget = () => {
+    for (const list of LISTS) {
+      const lines = Array.from($(list).children);
+      for (const [index, li] of lines.entries()) {
+        const t = targets(li).find((x) => x === doc.activeElement);
+        if (t) return { list, name: li.dataset.name, as: li.dataset.as, kind: kindOf(t), index };
       }
     }
     return null;
   };
+  // Back to the same line's same link or button; if that line has left the list, the line now in
+  // its place (or the last one); if the list is empty, its heading, or the friends heading.
+  // HTMLCollection and NodeList have no find: arrays are made first.
   const refocus = (at) => {
     if (!at) return;
-    // HTMLCollection and NodeList have no find: make arrays first
-    const li = Array.from($(at.list).children).find((l) => l.dataset.name === at.name && l.dataset.as === at.as);
-    const b = li && Array.from(li.querySelectorAll("button")).find((x) => x.textContent === at.text);
-    if (b) b.focus();
+    const lines = Array.from($(at.list).children);
+    const same = lines.find((l) => l.dataset.name === at.name && l.dataset.as === at.as);
+    const li = same || lines[Math.min(at.index, lines.length - 1)];
+    if (li) {
+      const ts = targets(li);
+      (ts.find((t) => kindOf(t) === at.kind) || ts[0]).focus();
+      return;
+    }
+    const head = $(`${at.list}-sec`) && !$(`${at.list}-sec`).hidden ? $(`${at.list}-h`) : $("#fr-friends-h");
+    head.focus();
   };
 
   // Every change answers with the whole list; show it, and the service's words. The same list
@@ -129,7 +144,7 @@ export function mount(doc = document, env = {}) {
     const key = JSON.stringify([data, myNames.length > 1]);
     if (key === drawn) return;
     drawn = key;
-    const at = focusedButton();
+    const at = focusedTarget();
     const friends = Array.isArray(data.friends) ? data.friends : [];
     const incoming = Array.isArray(data.incoming) ? data.incoming : [];
     const outgoing = Array.isArray(data.outgoing) ? data.outgoing : [];
@@ -262,9 +277,12 @@ export function mount(doc = document, env = {}) {
       $("#fr-as").replaceChildren(none, ...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
       $("#fr-as").value = myNames.includes(was) ? was : "";
       if (was && !myNames.includes(was)) {
-        say($("#fr-msg"), myNames.length > 1
+        const notice = myNames.length > 1
           ? `${was} is no longer one of your pilot names. Choose which name asks.`
-          : `${was} is no longer one of your pilot names. Asks now come from ${myNames[0]}.`);
+          : `${was} is no longer one of your pilot names. Asks now come from ${myNames[0]}.`;
+        const msg = $("#fr-msg");
+        if (msg.dataset.kind === "err" && msg.textContent) say(msg, `${msg.textContent} ${notice}`);
+        else say(msg, notice, "info");
       }
     }
     if (names.length) namesKnown = true;

@@ -655,3 +655,58 @@ test("focus comes back to the right line when one pilot asked two of your names"
   assert.equal(li.dataset.as, "Star");
   assert.ok(p.doc.activeElement === buttonIn(li, "Decline"));
 });
+
+test("a refresh that changes the list keeps focus on a pilot link too", async () => {
+  let list = LIST;
+  const f = routes({ "GET /api/me/friends": [200, () => list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  p.$("#fr-friends").children[0].querySelector(".fr-name").focus();
+  list = { ...LIST, incoming: [...LIST.incoming, { name: "Altair", as: "Nova", since: 9 }] };
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-incoming").children.length, 2, "redrawn");
+  assert.ok(p.doc.activeElement === p.$("#fr-friends").children[0].querySelector(".fr-name"));
+});
+
+test("when the focused line leaves, focus goes to the line in its place, then the heading", async () => {
+  let list = { ...EMPTY, outgoing: [{ name: "Rigel", as: "Nova", since: 1 }, { name: "Orion", as: "Nova", since: 2 }] };
+  const f = routes({ "GET /api/me/friends": [200, () => list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").focus();
+  list = { ...EMPTY, outgoing: [{ name: "Orion", as: "Nova", since: 2 }] }; // Rigel answered elsewhere
+  p.timers[0].fn();
+  await settle();
+  assert.ok(p.doc.activeElement === buttonIn(p.$("#fr-outgoing").children[0], "Withdraw"), "Orion's Withdraw");
+  list = { ...EMPTY, friends: [friend("Orion")] }; // and Orion said yes
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-outgoing-sec").hidden, true);
+  assert.ok(p.doc.activeElement === p.$("#fr-friends-h"), "the friends heading");
+});
+
+test("the name-left notice is added to an error just shown, not put in its place", async () => {
+  let me = ME2;
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, () => me],
+    "DELETE /api/me/friends/Rigel?as=Nova": [404, { error: { code: "not_your_name", message: "This account does not hold that pilot name." } }],
+  });
+  const p = await openFriends(mount, f);
+  p.$("#fr-as").value = "Star";
+  me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] };
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent,
+    "This account does not hold that pilot name. Star is no longer one of your pilot names. Choose which name asks.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "err");
+});
+
+test("on its own the name-left notice is guidance, not an error", async () => {
+  let me = ME2;
+  const f = routes({ "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, () => me] });
+  const p = await openFriends(mount, f);
+  p.$("#fr-as").value = "Star";
+  me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] };
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-msg").dataset.kind, "info");
+});
