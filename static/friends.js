@@ -14,16 +14,18 @@ import { pilotHref } from "./mentions.js";
 /** How often the list is read again while the page is in view (as Dare's page does). */
 export const REFRESH_MS = 30000;
 
-/** A friend's presence, in words: { label, kind, where }. `online` is true, false, or null
-    (not known: the zones don't share it yet). */
+/** A friend's presence, in words: { label, kind, where, parts }. `parts` are [words, name?]
+    pairs (the page sets each name in its own <bdi>); `where` is them joined. `online` is true,
+    false, or null (not known: the zones don't share it yet). */
 export function presenceWords(f) {
   if (f.online === true) {
     const zone = f.zone && typeof f.zone === "object" ? f.zone.name : f.zone;
-    const where = f.arena ? `in ${f.arena}` : "in a private arena";
-    return { label: "Online", kind: "on", where: zone ? `${where} on ${zone}` : where };
+    const parts = [f.arena ? ["in ", String(f.arena)] : ["in a private arena"]];
+    if (zone) parts.push([" on ", String(zone)]);
+    return { label: "Online", kind: "on", where: parts.map((p) => p.join("")).join(""), parts };
   }
-  if (f.online === false) return { label: "Offline", kind: "off", where: "" };
-  return { label: "Offline or unknown", kind: "unknown", where: "" };
+  if (f.online === false) return { label: "Offline", kind: "off", where: "", parts: [] };
+  return { label: "Offline or unknown", kind: "unknown", where: "", parts: [] };
 }
 
 /** The friends heading: "Friends", "Friends (3)", or "Friends (1 of 3 online)" once presence is known. */
@@ -52,6 +54,7 @@ export function mount(doc = document, env = {}) {
   const say = (node, text, kind = "err") => { node.textContent = text || ""; node.dataset.kind = text ? kind : ""; };
 
   let myNames = [];
+  let namesKnown = false;
   let busy = false;
   let ticket = 0;
 
@@ -75,12 +78,13 @@ export function mount(doc = document, env = {}) {
     s.append(el("bdi", "", f.as));
     return s;
   };
-  const whereNote = (f) => {
-    if (f.online !== true) return null;
-    const zone = f.zone && typeof f.zone === "object" ? f.zone.name : f.zone;
+  const whereNote = (p) => {
+    if (!p.parts.length) return null;
     const s = el("span", "fr-dim");
-    if (f.arena) s.append("in ", el("bdi", "", f.arena)); else s.append("in a private arena");
-    if (zone) s.append(" on ", el("bdi", "", zone));
+    for (const [words, name] of p.parts) {
+      s.append(words);
+      if (name !== undefined) s.append(el("bdi", "", name));
+    }
     return s;
   };
   const button = (text, cls, onClick) => {
@@ -114,7 +118,7 @@ export function mount(doc = document, env = {}) {
       const p = presenceWords(f);
       const badge = el("span", "fr-badge", p.label);
       badge.dataset.kind = p.kind;
-      const li = line(badge, pilot(f.name), whereNote(f), asNote(f), el("span", "fr-acts"));
+      const li = line(badge, pilot(f.name), whereNote(p), asNote(f), el("span", "fr-acts"));
       li.lastChild.append(button("Remove", "btn-secondary", () => {
         if (ask(`Remove ${f.name} from your friends?`)) act("DELETE", f, `Removing ${f.name}…`);
       }));
@@ -138,8 +142,8 @@ export function mount(doc = document, env = {}) {
 
   // After a change the lists are rebuilt: keyboard focus moves to the answer, not the page.
   const done = (text, kind) => {
-    say($("#fr-msg"), text, kind);
-    if (text) $("#fr-msg").focus();
+    say($("#fr-msg"), text || "Done.", kind);
+    $("#fr-msg").focus();
   };
 
   const setBusy = (on) => {
@@ -176,10 +180,26 @@ export function mount(doc = document, env = {}) {
       $("#fr-name").focus();
       return;
     }
-    const body = { name };
-    if (myNames.length > 1) body.as = $("#fr-as").value;
     setBusy(true);
     say($("#fr-msg"), `Asking ${name}…`, "info");
+    // Which name asks must be known first: the service must never pick it for an account with two.
+    if (!namesKnown) {
+      const me = await call("/api/me");
+      if (me.status === 401) { setBusy(false); return signedOut(); }
+      if (!takeNames(me)) {
+        setBusy(false);
+        say($("#fr-msg"), `Your pilot names could not be read, so nothing was sent. ${messageFor(me)}`);
+        return;
+      }
+      if (myNames.length > 1) {
+        setBusy(false);
+        say($("#fr-msg"), "Choose which of your names asks, then ask again.");
+        $("#fr-as").focus();
+        return load(); // the lines gain their "as" notes
+      }
+    }
+    const body = { name };
+    if (myNames.length > 1) body.as = $("#fr-as").value;
     const r = await call("/api/me/friends", { method: "POST", body });
     setBusy(false);
     if (r.status === 401) return signedOut();
@@ -190,10 +210,26 @@ export function mount(doc = document, env = {}) {
     }
     ticket += 1;
     $("#fr-name").value = "";
-    say($("#fr-msg"), r.data && r.data.message, "ok");
+    done(r.data && r.data.message, "ok");
     if (r.data && r.data.list) show(r.data.list);
     else await load();
   });
+
+  // The account's names for "As", from a read of /api/me. A failed read keeps the names it had
+  // (asking must never fall back to whichever name the service would pick); true once known.
+  function takeNames(me) {
+    const names = me.ok && me.data && Array.isArray(me.data.names)
+      ? me.data.names.map((n) => (typeof n === "string" ? n : n && n.name)).filter(Boolean) : [];
+    if (names.length && names.join("\n") !== myNames.join("\n")) {
+      const was = $("#fr-as").value;
+      myNames = names;
+      $("#fr-as").replaceChildren(...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
+      if (myNames.includes(was)) $("#fr-as").value = was;
+    }
+    if (names.length) namesKnown = true;
+    $("#fr-as-wrap").hidden = myNames.length < 2;
+    return namesKnown;
+  }
 
   // The list, and the account's own names for "As". A read that an action overtook is dropped.
   async function load() {
@@ -205,17 +241,7 @@ export function mount(doc = document, env = {}) {
       if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${messageFor(r)}`);
       return;
     }
-    // A failed read of the account keeps the names it had: asking must never fall back to
-    // whichever name the service would pick.
-    const names = me.ok && me.data && Array.isArray(me.data.names)
-      ? me.data.names.map((n) => (typeof n === "string" ? n : n && n.name)).filter(Boolean) : null;
-    if (names && names.join("\n") !== myNames.join("\n")) {
-      const was = $("#fr-as").value;
-      myNames = names;
-      $("#fr-as").replaceChildren(...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
-      if (myNames.includes(was)) $("#fr-as").value = was;
-    }
-    $("#fr-as-wrap").hidden = myNames.length < 2;
+    takeNames(me);
     say($("#fr-state"), "");
     $("#fr-signin").hidden = true;
     $("#fr-page").hidden = false;

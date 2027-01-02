@@ -23,10 +23,10 @@ const buttonIn = (li, label) => li.querySelectorAll("button").find((b) => b.text
 
 test("presence in words: online where, a private arena, offline, and not known", () => {
   assert.deepEqual(presenceWords(friend("V", "N", { online: true, arena: "Duel", zone: { id: "z", name: "Wormhole" } })),
-    { label: "Online", kind: "on", where: "in Duel on Wormhole" });
-  assert.deepEqual(presenceWords(friend("V", "N", { online: true })), { label: "Online", kind: "on", where: "in a private arena" });
-  assert.deepEqual(presenceWords(friend("V", "N", { online: false })), { label: "Offline", kind: "off", where: "" });
-  assert.deepEqual(presenceWords(friend("V")), { label: "Offline or unknown", kind: "unknown", where: "" });
+    { label: "Online", kind: "on", where: "in Duel on Wormhole", parts: [["in ", "Duel"], [" on ", "Wormhole"]] });
+  assert.deepEqual(presenceWords(friend("V", "N", { online: true })), { label: "Online", kind: "on", where: "in a private arena", parts: [["in a private arena"]] });
+  assert.deepEqual(presenceWords(friend("V", "N", { online: false })), { label: "Offline", kind: "off", where: "", parts: [] });
+  assert.deepEqual(presenceWords(friend("V")), { label: "Offline or unknown", kind: "unknown", where: "", parts: [] });
 });
 
 test("the heading counts friends, and who is online once that is known", () => {
@@ -399,5 +399,80 @@ test("after a change, keyboard focus moves to the answer", async () => {
   const p = await openFriends(mount, f);
   await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
   await settle();
+  assert.equal(p.doc.activeElement, p.$("#fr-msg"));
+});
+
+// A fetch whose /api/me fails until `state.me` is set; everything else from `table`.
+function meFails(table, state) {
+  const f = routes(table);
+  const g = async (path, init) => (path === "/api/me" && !state.me
+    ? { ok: false, status: 500, headers: { get: () => null }, json: async () => ({ error: { code: "internal", message: "" } }) }
+    : f(path, init));
+  g.calls = f.calls;
+  return g;
+}
+
+test("before the account's names are known, asking reads them first; with two it sends nothing", async () => {
+  const state = { me: false };
+  const f = meFails({
+    "GET /api/me/friends": [200, { ...EMPTY, friends: [friend("Vega", "Star")] }], "GET /api/me": [200, ME2],
+    "POST /api/me/friends": [200, { message: "Asked.", state: "asked", list: EMPTY }],
+  }, state);
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-as-wrap").hidden, true, "names not known yet");
+  state.me = true;
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.ok(!f.calls.some((c) => c.key === "POST /api/me/friends"), "nothing sent");
+  assert.equal(p.$("#fr-msg").textContent, "Choose which of your names asks, then ask again.");
+  assert.equal(p.$("#fr-as-wrap").hidden, false);
+  assert.equal(p.doc.activeElement, p.$("#fr-as"));
+  assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownVegaas StarRemove"], "lines gain their as notes");
+  p.$("#fr-as").value = "Star";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Comet", as: "Star" } });
+});
+
+test("before the account's names are known, one name asks once they are read", async () => {
+  const state = { me: false };
+  const f = meFails({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [200, { message: "Asked Comet to be friends.", state: "asked", list: EMPTY }],
+  }, state);
+  const p = await openFriends(mount, f);
+  state.me = true;
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Comet" } });
+  assert.equal(p.$("#fr-msg").textContent, "Asked Comet to be friends.");
+  assert.equal(p.doc.activeElement, p.$("#fr-msg"), "focus moves to the answer");
+});
+
+test("if the account's names still cannot be read, asking sends nothing and says why", async () => {
+  const f = meFails({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME2],
+    "POST /api/me/friends": [200, { message: "Asked.", state: "asked", list: EMPTY }],
+  }, { me: false });
+  const p = await openFriends(mount, f);
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.ok(!f.calls.some((c) => c.key === "POST /api/me/friends"));
+  assert.match(p.$("#fr-msg").textContent, /^Your pilot names could not be read, so nothing was sent\./);
+  assert.equal(p.$("#fr-ask").disabled, false);
+});
+
+test("a change whose answer has no words still moves focus to the answer", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Rigel?as=Nova": [200, { list: EMPTY }],
+  });
+  const p = await openFriends(mount, f);
+  await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent, "Done.");
   assert.equal(p.doc.activeElement, p.$("#fr-msg"));
 });
