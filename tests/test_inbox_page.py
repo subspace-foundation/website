@@ -74,6 +74,8 @@ class InboxPage(unittest.TestCase):
         site = (STATIC / "site.js").read_text()
         at = site.index('import("/static/inbox-head.js")')
         self.assertIn('if (state !== "in" || !$(".inbox-key")) return;', site[at - 200:at])
+        # the pilot is read again at each check, so a page open while another signs in starts over
+        self.assertIn("h.mount(document, { who: () => m.rememberedPilot() })", site[at:at + 200])
 
     def test_no_inline_code_and_says_so_without_scripts(self):
         self.assertEqual(re.findall(r'<script[^>]*src="([^"]+)"', self.text), ["/static/site.js"])

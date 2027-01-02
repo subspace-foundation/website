@@ -77,6 +77,8 @@ export function mount(doc = document, env = {}) {
   const live = (text) => { $("#ib-live").textContent = text; };
   const convKey = (c) => [c.as, c.with, c.linked].map(String).join("\u0000").toLowerCase();
   const sameConv = (a, b) => !!a && !!b && convKey(a) === convKey(b);
+  // the same pilot pair, whatever its `linked`: what keeps the focus on a redraw
+  const pairKey = (c) => [c.as, c.with].map(String).join("\u0000").toLowerCase();
 
   let myNames = [];
   let data = null;
@@ -85,6 +87,7 @@ export function mount(doc = document, env = {}) {
   let openTicket = 0;
   /** Conversation reads the pilot asked for that have not answered yet. */
   let opening = 0;
+  let quietWanted = false;
   let loadTicket = 0;
   let sending = false;
   let reading = false;
@@ -173,7 +176,7 @@ export function mount(doc = document, env = {}) {
     const b = el("button", "ib-conv" + (c.unread ? " unread" : "") + (isOpen ? " current" : ""));
     b.type = "button";
     b.dataset.id = String(c.id);
-    b.dataset.key = convKey(c);
+    b.dataset.key = pairKey(c);
     if (isOpen) b.setAttribute("aria-current", "true");
     const top = el("span", "ib-conv-top");
     const who = el("b", "ib-conv-with");
@@ -195,24 +198,28 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** Shows `data`. A conversation or note that had the focus has it again once redrawn. */
+  /** Shows `data`. A conversation or note that had the focus has it again once redrawn, or,
+      when it is gone, the line now in its place (the tab when the list is empty). */
   function render() {
     const had = doc.activeElement;
     const inList = (id) => !!had && isIn(had, $(id));
     const convFocus = inList("#ib-convlist") ? had.dataset && had.dataset.key : null;
     const noteFocus = inList("#ib-notelist") ? had.getAttribute && had.getAttribute("href") : null;
+    const lines = (list, cls) => Array.from($(list).querySelectorAll(cls));
+    const place = convFocus ? lines("#ib-convlist", ".ib-conv").indexOf(had)
+      : noteFocus ? lines("#ib-notelist", ".ib-note-link").indexOf(had) : -1;
     setCount($("#ib-notecount"), data.counts.notes);
     setCount($("#ib-msgcount"), data.counts.messages);
     $("#ib-notelist").replaceChildren(...data.notes.map(noteLine));
     $("#ib-notenone").hidden = data.notes.length > 0;
     $("#ib-convlist").replaceChildren(...data.conversations.map(convLine));
     $("#ib-convnone").hidden = data.conversations.length > 0;
-    const again = convFocus
-      ? Array.from($("#ib-convlist").querySelectorAll(".ib-conv")).find((b) => b.dataset.key === convFocus)
-      : noteFocus
-        ? Array.from($("#ib-notelist").querySelectorAll(".ib-note-link")).find((a) => a.getAttribute("href") === noteFocus)
-        : null;
-    if (again) again.focus();
+    if (!convFocus && !noteFocus) return;
+    const now = convFocus ? lines("#ib-convlist", ".ib-conv") : lines("#ib-notelist", ".ib-note-link");
+    const again = now.find((x) => (convFocus ? x.dataset.key === convFocus : x.getAttribute("href") === noteFocus))
+      || now[Math.min(Math.max(place, 0), now.length - 1)]
+      || $(convFocus ? "#ib-tab-messages" : "#ib-tab-notes");
+    again.focus();
   }
 
   /** Reads the inbox again and shows it; a read that is overtaken by a later one is dropped. */
@@ -239,7 +246,8 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** Adds messages the open conversation doesn't show yet at its end; the ones added. */
+  /** Adds messages the open conversation doesn't show yet, each in its place by id (one that
+      came before a message the pilot just sent goes above it); the ones added. */
   function addNew(messages) {
     const list = $("#ib-msglist");
     const shown = new Set(Array.from(list.children).map((li) => li.dataset.id));
@@ -247,23 +255,36 @@ export function mount(doc = document, env = {}) {
     if (!added.length) return added;
     // follows the end only for a pilot who was reading it
     const atEnd = !(list.scrollHeight > list.scrollTop + list.clientHeight + 40);
-    for (const m of added) list.append(msgLine(m));
+    for (const m of added) {
+      const next = Array.from(list.children).find((li) => Number(li.dataset.id) > m.id) || null;
+      list.insertBefore(msgLine(m), next);
+    }
     $("#ib-empty").hidden = true;
     if (atEnd) list.scrollTop = list.scrollHeight || 0;
     return added;
   }
 
   /** Shows the conversation `by` (see threadPath); `older` adds the page before the oldest shown.
-      `quiet`, for the header's news, adds only what is new to the open one; it waits for nothing
-      and gives way to anything the pilot asked for. */
+      `quiet`, for the header's news, adds only what is new to the open one; it gives way to
+      anything the pilot asked for, and runs once older messages have come. (Opening a
+      conversation, which changes `open`, always takes a new ticket, so a quiet read that
+      finishes late is dropped.) */
   async function openThread(by, { older = false, quiet = false } = {}) {
-    if (quiet && opening) return;
-    const was = open;
+    if (quiet && opening) { quietWanted = true; return; }
     const mine = ++openTicket;
     if (!quiet) opening++;
     const r = await call(threadPath(by, older ? open && open.oldest : null));
     if (!quiet) opening--;
-    if (mine !== openTicket || (quiet && open !== was)) return;
+    if (mine !== openTicket) {
+      if (quiet) quietWanted = true;
+      return;
+    }
+    if (!quiet) {
+      // a conversation read whole has what a quiet read would bring; older messages don't
+      const again = older && quietWanted && !opening && open && open.linked;
+      quietWanted = false;
+      if (again) void openThread({ with: open.with, as: open.as }, { quiet: true });
+    }
     if (r.status === 401) return signedOut();
     if (!r.ok || !r.data) { if (!quiet) say(messageFor(r)); return; }
     const t = r.data;
@@ -329,8 +350,11 @@ export function mount(doc = document, env = {}) {
       addNew([r.data.sent]);
       $("#ib-msglist").scrollTop = $("#ib-msglist").scrollHeight || 0;
       $("#ib-text").focus();
+      // and whatever came in the conversation before it, in its place
+      void openThread({ with: to.with, as: to.as }, { quiet: true });
+    } else {
+      void refresh();
     }
-    void refresh();
   }
 
   /* ------------------------------------------------------------ new message */

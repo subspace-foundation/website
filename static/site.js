@@ -161,7 +161,7 @@
       const keyState = m.refreshKey(document);
       keyState.then((state) => {
         if (state !== "in" || !$(".inbox-key")) return;
-        import("/static/inbox-head.js").then((h) => h.mount(document, { who: m.rememberedPilot() })).catch(() => {});
+        import("/static/inbox-head.js").then((h) => h.mount(document, { who: () => m.rememberedPilot() })).catch(() => {});
       });
       if ($("[data-acct]")) m.mount(document);
     }).catch(() => { if ($("[data-acct]")) document.documentElement.classList.add("acct-off"); });

@@ -255,3 +255,23 @@ test("another tab's pop-ups count as seen here", async () => {
   assert.equal(a.f.calls.at(-1).key, "GET /api/me/inbox/count?after=11");
   assert.equal(calls, 1);
 });
+
+test("a page open while another pilot signs in starts over for them", async () => {
+  const store = memStore();
+  let pilot = "Nova";
+  let n = 0;
+  const s = await start({
+    [FIRST]: () => (n++ ? count({ latest: 40, messages: 3, fresh: [fresh({ id: 40 })] }) : count({ latest: 10, messages: 1 })),
+    "GET /api/me/inbox/count?after=10": count({ latest: 10, messages: 1 }),
+    "GET /api/me/inbox/count?after=40": count({ latest: 41, messages: 3, fresh: [fresh({ id: 41 })] }),
+  }, { store, who: () => pilot });
+  await s.k.check();
+  assert.equal(s.f.calls.at(-1).key, "GET /api/me/inbox/count?after=10");
+  pilot = "Star";
+  await s.k.check();
+  assert.equal(s.f.calls.at(-1).key, FIRST, "Nova's seen notes are not Star's");
+  assert.equal(s.toasts().length, 0);
+  assert.deepEqual(JSON.parse(store.getItem(STORE_KEY)), { who: "Star", seen: 40, msgs: 3 });
+  await s.k.check();
+  assert.equal(s.toasts().length, 1, "Star's next note");
+});

@@ -47,7 +47,9 @@ export function mount(doc = document, env = {}) {
   const store = "store" in env ? env.store : safeStore();
   const later = env.setTimeout || ((f, ms) => setTimeout(f, ms));
   const every = env.setInterval || ((f, ms) => setInterval(f, ms));
-  const who = env.who || "";
+  // who is signed in as far as this browser knows; read again at each check
+  const whoNow = typeof env.who === "function" ? env.who : () => env.who || "";
+  let who = whoNow();
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
     if (cls) e.className = cls;
@@ -60,6 +62,9 @@ export function mount(doc = document, env = {}) {
   function recall() {
     let kept = {};
     try { kept = JSON.parse((store && store.getItem(STORE_KEY)) || "{}") || {}; } catch { kept = {}; }
+    // another pilot signed in since this page opened: start over, as on a first check
+    const now = whoNow();
+    if (now !== who) { who = now; seen = null; seenMsgs = null; }
     // another pilot signed in on this browser: nothing of theirs counts as seen
     if (kept.who !== who) return;
     if (Number.isInteger(kept.seen)) seen = kept.seen;
