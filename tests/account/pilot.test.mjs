@@ -2,8 +2,8 @@
 // against a stubbed site service (site-service docs/api.md, "Pilot profiles"). Run: node --test tests/account/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mount, nameFrom, sinceWords, postOf, kindWords, failWords, foundryBy } from "../../static/profile.js";
-import { openPilot, routes, settle } from "./pilot-dom.mjs";
+import { mount, nameFrom, sinceWords, postOf, kindWords, failWords, foundryBy, drawerOf } from "../../static/profile.js";
+import { openPilot, pilotPage, routes, settle } from "./pilot-dom.mjs";
 
 const SINCE = Date.UTC(2026, 4, 9) / 1000;
 const profile = (extra = {}) => ({
@@ -517,4 +517,127 @@ test("See all in the Foundry: the name encoded, and no link while nothing is sha
   const p = await openPilot(mount, none, "?name=Nova");
   assert.equal(p.$("#pp-contrib-none").hidden, false);
   assert.equal(p.$("#pp-contrib-all").hidden, true, "no link to an empty list");
+});
+
+/* ---------------------------------------------------------------- contribution pictures (website#640) */
+
+const le32 = (b, p, v) => { b[p] = v & 255; b[p + 1] = (v >>> 8) & 255; b[p + 2] = (v >>> 16) & 255; b[p + 3] = (v >>> 24) & 255; };
+const le16 = (b, p, v) => { b[p] = v & 255; b[p + 1] = (v >>> 8) & 255; };
+/** An 8-bit BMP of w×h, every pixel palette entry 1. */
+function bmp(w, h) {
+  const stride = Math.ceil((w * 8) / 32) * 4;
+  const off = 54 + 256 * 4;
+  const b = new Uint8Array(off + stride * h);
+  b[0] = 0x42; b[1] = 0x4d; le32(b, 2, b.length); le32(b, 10, off); le32(b, 14, 40);
+  le32(b, 18, w); le32(b, 22, h); le16(b, 26, 1); le16(b, 28, 8);
+  for (let i = 0; i < 256; i++) { b[54 + i * 4] = i; b[54 + i * 4 + 1] = 255 - i; b[54 + i * 4 + 2] = i; }
+  b.fill(1, off);
+  return b;
+}
+/** A map file: its tiles as (x, y, tile). */
+const lvl = (list) => { const b = new Uint8Array(list.length * 4); list.forEach(([x, y, t], i) => le32(b, i * 4, (x | (y << 12) | (t << 24)) >>> 0)); return b; };
+
+test("which picture each kind of contribution gets", () => {
+  assert.equal(drawerOf({ kind: "graphic", sheet: "ship1" }), "sprite");
+  assert.equal(drawerOf({ kind: "graphic" }), null, "a graphic without a sheet has no frame to draw");
+  assert.equal(drawerOf({ kind: "map" }), "map");
+  assert.equal(drawerOf({ kind: "tileset" }), "tileset");
+  assert.equal(drawerOf({ kind: "banner" }), "banner");
+  assert.equal(drawerOf({ kind: "mode" }), "mode");
+  assert.equal(drawerOf({ kind: "mapobject" }), null);
+  assert.equal(drawerOf({ kind: "lvz" }), null);
+  assert.equal(drawerOf(null), null);
+});
+
+test("each kind draws its picture in its tile, and a file that can't be read leaves the tile as it is", async () => {
+  const items = [
+    { fid: "b1", kind: "banner", name: "Flag" },
+    { fid: "t1", kind: "tileset", name: "Rocks" },
+    { fid: "m1", kind: "map", name: "Pit" },
+    { fid: "d1", kind: "mode", name: "Duel night", feature: { id: "foundation.duel", version: "0.1.0" } },
+    { fid: "d2", kind: "mode", name: "Own rules", feature: { id: "zone.own", version: "1.0.0" } },
+    { fid: "o1", kind: "mapobject", name: "Rock" },
+    { fid: "gone", kind: "banner", name: "Lost" },
+  ];
+  const files = { b1: bmp(12, 8), t1: bmp(304, 160), m1: lvl([[500, 500, 1], [501, 500, 2]]) };
+  const base = site(profile(), { more: { "GET /api/foundry?made_by=Nova&page=1": [200, { items, page: 1, next: null }] } });
+  const asked = [];
+  const fetch = async (path, init = {}) => {
+    const m = /^\/api\/foundry\/([^/]+)\/file$/.exec(path) || (path === "/create/map/tiles.bm2" && [path, "standard"]);
+    if (!m) return base(path, init);
+    asked.push(m[1]);
+    // the standard tileset: every pixel palette entry 1, so tile 1's colour is (1, 254, 1)
+    const bytes = m[1] === "standard" ? bmp(304, 160) : files[m[1]];
+    return bytes ? { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => bytes.slice().buffer } : { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) };
+  };
+  // canvases that record what is drawn into them, and how
+  const p = pilotPage();
+  const make = p.doc.createElement;
+  const draws = new Map();
+  p.doc.createElement = (t) => {
+    const e = make(t);
+    if (t === "canvas") {
+      e.getContext = () => ({
+        imageSmoothingEnabled: true, clearRect() {}, putImageData(d) { e.put = d; }, fillRect() {}, fillText() {}, strokeRect() {}, setTransform() {}, scale() {}, measureText: () => ({ width: 0 }),
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        drawImage(...a) { draws.set(e, { smooth: this.imageSmoothingEnabled, a }); },
+      });
+    }
+    return e;
+  };
+  await mount(p.doc, { fetch, location: { search: "?name=Nova", hash: "", pathname: "/pilot/" }, window: {}, history: { replaceState() {} } });
+  await settle(80);
+  const tile = (name) => p.$("#pp-contrib-list").children.find((li) => li.querySelector(".pp-tile-name").textContent === name);
+  const pic = (name) => tile(name).querySelector("a").children[0];
+  // a banner grows with its pixels square; a tileset and a map are scaled whole into the tile
+  assert.equal(draws.get(pic("Flag")).smooth, false);
+  assert.equal(draws.get(pic("Rocks")).smooth, true);
+  assert.ok(draws.has(pic("Pit")), "the map's overview, as the Foundry's preview reads it");
+  // the map has no tileset of its own, so its tiles take the standard tileset's colours
+  assert.ok(asked.includes("standard"), "the standard tileset is read");
+  const overview = draws.get(pic("Pit")).a[0];
+  const at = (8 * overview.width + 8) * 4; // tile (500, 500), 8 tiles in from the margin
+  assert.deepEqual([...overview.put.data.slice(at, at + 3)], [1, 254, 1], "tile 1 in the standard tileset's colour");
+  const [, , , , , dx, dy, w, h] = draws.get(pic("Rocks")).a;
+  assert.ok(w === pic("Rocks").width && h < pic("Rocks").height && dx === 0 && dy > 0, "whole, centred");
+  // a game mode shows its mode's picture, the plain one for a mode of its own
+  assert.equal(pic("Duel night").tagName, "IMG");
+  assert.equal(pic("Duel night").getAttribute("src"), "/static/modes/duel.svg");
+  assert.equal(pic("Own rules").getAttribute("src"), "/static/modes/mode.svg");
+  // no picture to read for a map object; a file that can't be read leaves the tile as it is
+  assert.ok(!asked.includes("o1") && !asked.includes("d1"));
+  assert.ok(asked.includes("gone"));
+  assert.equal(draws.has(pic("Lost")), false);
+  assert.equal(pic("Lost").getAttribute("aria-label"), "Lost");
+  assert.equal(tile("Lost").querySelector(".pp-tile-kind").textContent, "Banner");
+});
+
+test("See all in the Foundry isn't offered for work the Foundry can't show (map objects, level files)", async () => {
+  const only = [{ fid: "o1", kind: "mapobject", name: "Rock" }, { fid: "l1", kind: "lvz", name: "Lights" }];
+  const f = site(profile(), { more: { "GET /api/foundry?made_by=Nova&page=1": [200, { items: only, page: 1, next: 2 }], "GET /api/foundry?made_by=Nova&page=2": [200, { items: [{ fid: "m1", kind: "map", name: "Pit" }], page: 2, next: null }] } });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-contrib-list").children.length, 2, "the tiles are still listed");
+  assert.equal($("#pp-contrib-all").hidden, true);
+  await $("#pp-contrib-more").click();
+  await settle();
+  assert.equal($("#pp-contrib-all").hidden, false, "a map on the next page is on the Foundry");
+});
+
+test("tile files are read a few at a time, as the Foundry reads its previews", async () => {
+  const items = Array.from({ length: 7 }, (_, i) => ({ fid: `b${i}`, kind: "banner", name: `Banner ${i}` }));
+  const base = site(profile(), { more: { "GET /api/foundry?made_by=Nova&page=1": [200, { items, page: 1, next: null }] } });
+  let open = 0, most = 0, reads = 0;
+  const fetch = async (path, init = {}) => {
+    if (!/^\/api\/foundry\/[^/]+\/file$/.test(path)) return base(path, init);
+    reads++;
+    open++;
+    most = Math.max(most, open);
+    await settle(5);
+    open--;
+    return { ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) };
+  };
+  await openPilot(mount, fetch, "?name=Nova");
+  await settle(120);
+  assert.equal(reads, 7, "every tile's file is read");
+  assert.equal(most, 3, "never more than three at once");
 });

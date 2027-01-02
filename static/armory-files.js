@@ -15,7 +15,7 @@
 
 import { api, messageFor, dateWords } from "./account.js";
 import { armoryMessage } from "./armory-api.js";
-import { FILE_KINDS, kindOf, detect, sizeProblem, bytesWords, preview, readBmpRgba } from "./sheet-preview.js";
+import { FILE_KINDS, kindOf, detect, sizeProblem, bytesWords, preview, readBmpRgba, STANDARD_TILESET, standardTileset, previewQueue } from "./sheet-preview.js";
 import { myArenas } from "./map/arena-send.js";
 import { classicArts, classicSheetIn, CLASSIC_UPLOAD_WORDS } from "./uploads.js";
 /** This site's own Armory sections (the rest are the ported Dare page's): `kind` is what each lists. */
@@ -36,7 +36,8 @@ export const PICTURE_ELSEWHERE = "Ships, graphics, banners and map objects go in
 export const isFile = (item) => !!item && item.kind !== "mode" && !!sectionOf(item);
 
 export const EDITOR_PATH = "/create/map/";
-export const STANDARD_TILESET = "/create/map/tiles.bm2";
+// the standard tileset and its loader live with the map picture (sheet-preview.js, website#640)
+export { STANDARD_TILESET, standardTileset };
 /** Whether file items show Rename (PATCH /api/me/armory/{id}, site-service#55). On; mount's
     env.renameFiles can turn it off. */
 export const RENAME_FILES = true;
@@ -80,27 +81,9 @@ export function nameFromFile(fileName, max = 48) {
   return [...(base || "file")].slice(0, max).join("");
 }
 
-/** The standard tileset's pixels, read once per page; null when it can't be. */
-export function standardTileset(fetchImpl) {
-  let p = null;
-  return () => (p ||= fetchImpl(STANDARD_TILESET, { credentials: "same-origin" })
-    .then(async (r) => (r.ok ? readBmpRgba(new Uint8Array(await r.arrayBuffer())) : null))
-    .catch(() => null));
-}
 
-/** Previews, a few at a time, so a long list doesn't read every file at once. */
-export function previewQueue(n = 3) {
-  const waiting = [];
-  let running = 0;
-  const next = () => {
-    while (running < n && waiting.length) {
-      const job = waiting.shift();
-      running++;
-      Promise.resolve().then(job).catch(() => {}).finally(() => { running--; next(); });
-    }
-  };
-  return (job) => { waiting.push(job); next(); };
-}
+// previews, a few at a time: the queue lives with the previews (sheet-preview.js, website#640)
+export { previewQueue };
 
 /** A preview box that fills itself: `bytesOf()` resolves to { ok, bytes }. */
 export function previewBox(doc, item, bytesOf, { queue, tileset, decodePng } = {}) {
