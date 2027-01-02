@@ -601,9 +601,35 @@ test("an edit of the author's between tick and untick keeps its step, the bump w
   assert.equal(t.ed.design.name, "Renamed", "the author's edit stays");
   assert.equal(t.ed.design.runtime, bumped, "the bump stays: the run was interrupted");
   assert.equal(t.ed.past.length, 3, "tick, the author's edit, untick");
-  t.ed.undo(); t.ed.undo(); t.ed.undo();
+  assert.deepEqual(t.keys(), []);
+  const bound = { look: "show_timer", equals: true, default: true };
+  t.ed.undo();
   await t.settle();
-  assert.deepEqual(t.ed.design, old);
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, bound, "the untick taken back");
+  assert.equal(t.ed.design.name, "Renamed");
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, bound);
+  assert.equal(t.ed.design.name, old.name, "the rename taken back");
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(t.ed.design, old, "the tick taken back");
+  assert.equal(t.ed.future.length, 3);
+});
+
+test("with undo history from before the run, ticking then unticking leaves the design as the run found it, with no empty step", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  const t = panel([], { design: old });
+  await t.settle();
+  t.ed.change((d) => { d.name = "Renamed"; });
+  const renamed = structuredClone(t.ed.design);
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  assert.equal(t.ed.past.length, 2);
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, renamed, "as the run found it, runtime included");
+  assert.equal(t.ed.past.length, 1, "only the rename");
+  assert.equal(t.ed.future.length, 0);
 });
 
 test("with a problem in the answers, it says Back to the editor keeps the last build that worked", async () => {
@@ -656,6 +682,8 @@ test("reopened, ticking and unticking takes back only this run's build, not the 
   assert.equal(el(two.ed.design, "feed").shown_if, undefined);
   assert.deepEqual(el(two.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "the last run's stays");
   assert.deepEqual(two.keys(), ["show_timer"]);
+  assert.equal(two.ed.past.length, 1, "only the last run's step: no empty one left");
+  assert.equal(two.ed.future.length, 0);
 });
 
 test("Back to the editor after Undo names what the design shows now", async () => {
