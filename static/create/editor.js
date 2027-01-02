@@ -39,7 +39,7 @@ export const GAME_CLOCK = /\{game\.clock(?::[A-Za-z]*)?\}/;
 // default), a feed line's parts, a Set's new text or a show's vars. (A panel's title fills only
 // the look's own tokens.) The look's settings add none: a look text holds no braces but its own
 // tokens ({team}, {player}, {score}), in its default and in any value a zone or player sets.
-function designTexts(design) {
+export function designTexts(design) {
   const out = [];
   const add = (v) => {
     if (typeof v === "string") out.push(v);

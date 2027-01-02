@@ -15,7 +15,7 @@ import { BLANK_DESIGN } from "../../static/create/open.js";
 let undo = () => {};
 after(() => undo());
 
-test("the design's game state: goal and flag-win rules, the nearest flag, {scores.…}, and {score} through a bound look text", () => {
+test("the design's game state: goal and flag-win rules, the nearest flag, {scores.…}, the game's clock, and {score} through a bound look text", () => {
   assert.deepEqual(designGameState(BLANK_DESIGN), []);
   const d = {
     elements: [
@@ -48,6 +48,14 @@ test("the design's game state: goal and flag-win rules, the nearest flag, {score
   for (const t of ["{game.clock}", "{game.clock:int}", "left: {game.clock:clock}"]) assert.deepEqual(clock(t), ["the game mode's clock ({game.clock}) in 1 text"], t);
   for (const t of ["{game.clocks}", "game.clock", "{game.time}"]) assert.deepEqual(clock(t), [], t);
   assert.deepEqual(designGameState({ elements: [{ id: "t", kind: "text", text: { look: "k", default: "{game.clock:clock}" } }] }), ["the game mode's clock ({game.clock}) in 1 text"], "a bound text's own default");
+  // Where the runtime draws a token as written, it reads no game state: a panel's title, a hide's vars.
+  assert.deepEqual(designGameState({
+    elements: [{ id: "p", kind: "group", title: "{game.clock:clock} {scores.timer:clock}" }],
+    rules: [{ id: "r", when: "load", actions: [{ act: "hide", target: "p", vars: { a: "{game.clock}", b: "{scores.teams.0}" } }] }],
+  }), []);
+  // A feed line's part is filled like a text.
+  assert.deepEqual(designGameState({ elements: [{ id: "f", kind: "feed", feed: { line: [{ text: "{scores.teams.0}" }, { text: "{game.clock}" }] } }] }),
+    ["the arena's scores ({scores.…}) in 1 text", "the game mode's clock ({game.clock}) in 1 text"]);
   assert.deepEqual(designGameState({ elements: [{ text: { look: "title", default: "Go" } }] }, [{ key: "title", default: "Go" }]), [], "a look text without {score}");
 });
 
@@ -61,6 +69,12 @@ test("a script's game state: the oss tables, the game clock and the arena's time
   assert.deepEqual(namedGameState("local a = oss.arena_timers()\nlocal c = oss . game_clock()"), ["oss.game_clock", "oss.arena_timers"], "the clock and the timers, in order");
   assert.deepEqual(namedGameState("-- oss.game_clock()\nlocal x = oss.game_clocks or oss.arena_timer"), [], "not in a comment, nor another name");
   assert.deepEqual(scriptGameState({ "scripts/hud.lua": "print(oss.scores(), oss.game_clock())" }), ["scripts/hud.lua names oss.scores and oss.game_clock"]);
+  // A layer turned into Lua fills its tokens with design.fill: they read the game state too.
+  assert.deepEqual(namedGameState("local s = design.fill('{game.clock:clock} {scores.teams.0}', vars)"), ["{scores.…}", "{game.clock}"]);
+  assert.deepEqual(namedGameState("local t = oss.arena_timers()\nlocal s = design.fill('{game.clock}') .. tostring(oss.game_clock())"), ["oss.game_clock", "{game.clock}", "oss.arena_timers"], "each token beside what it reads");
+  assert.deepEqual(namedGameState("-- design.fill('{game.clock}')\nlocal s = design.fill('{me.kills}')"), [], "not in a comment, nor another token");
+  assert.deepEqual(scriptGameState({ "scripts/main.lua": "local s = design.fill('{game.clock:clock}', vars)", "scripts/designer/runtime.lua": "'{game.clock}'" }),
+    ["scripts/main.lua names {game.clock}"]);
   assert.equal(withoutLuaComments("a -- b\nc"), "a  \nc");
   assert.deepEqual(scriptGameState({
     "scripts/main.lua": "function on_flag_victory() print(oss.flags()) end",
