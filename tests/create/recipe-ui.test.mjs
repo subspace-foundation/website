@@ -94,6 +94,41 @@ test("an answer changes the parts in place, one undo step for the recipe's chang
   assert.deepEqual(t.ed.design.elements, []);
 });
 
+test("with a problem, Back to the editor says what it keeps: the last timer, or the timer as changed by hand", async () => {
+  const t = panel();
+  await t.settle();
+  await t.enter("Minutes", "0");
+  await t.enter("Seconds", "0");
+  assert.match(t.msg(), /Back to the editor now keeps the last build that worked, without these answers\.$/);
+  await t.enter("Seconds", "45");
+  assert.equal(t.msg(), "");
+  // Changed by hand: it's the author's version that stays.
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  await t.settle();
+  await t.enter("Seconds", "0");
+  assert.match(t.msg(), /Back to the editor now keeps the design as it is, your changes included, without these answers\.$/);
+  await t.button("Back to the editor").click();
+  await t.settle();
+  assert.equal(t.ed.element("timer").x, 40);
+  assert.equal(t.ed.design.counters[0].from, 45);
+});
+
+test("after Undo to an older timer changed by hand, a problem claims no last build", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.change((d) => { d.name = "split"; }); // an edit of the author's: the next answer is a step of its own
+  await t.enter("Minutes", "1");
+  assert.equal(t.ed.design.counters[0].from, 60);
+  t.ed.undo();
+  await t.settle();
+  assert.equal(t.ed.design.counters[0].from, 120, "the older timer");
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  await t.settle();
+  await t.enter("Minutes", "0"); // 0:00, a problem in one answer
+  assert.match(t.msg(), /needs a time to count down from/);
+  assert.doesNotMatch(t.msg(), /Back to the editor now keeps/);
+});
+
 test("a problem in the step holds Next and says why; fixing it lets the timer change again", async () => {
   const t = panel();
   await t.settle();
