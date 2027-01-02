@@ -91,7 +91,8 @@ test("with two names, each line says which, and asking sends the name chosen", a
   });
   const p = await openFriends(mount, f);
   assert.equal(p.$("#fr-as-wrap").hidden, false);
-  assert.deepEqual(p.$("#fr-as").children.map((o) => o.value), ["Nova", "Star"]);
+  assert.deepEqual(p.$("#fr-as").children.map((o) => o.value), ["", "Nova", "Star"]);
+  assert.equal(p.$("#fr-as").value, "", "no name chosen for you");
   assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownVegaas StarRemove"]);
   assert.deepEqual(texts(p.$("#fr-incoming")), ["Lyrawants to be friendsas NovaAcceptDecline"]);
   p.$("#fr-as").value = "Star";
@@ -399,7 +400,7 @@ test("after a change, keyboard focus moves to the answer", async () => {
   const p = await openFriends(mount, f);
   await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
   await settle();
-  assert.equal(p.doc.activeElement, p.$("#fr-msg"));
+  assert.ok(p.doc.activeElement === p.$("#fr-msg"));
 });
 
 // A fetch whose /api/me fails until `state.me` is set; everything else from `table`.
@@ -428,7 +429,7 @@ test("before the account's names are known, asking reads them first; with two it
   assert.equal(p.$("#fr-msg").textContent, "Choose which of your names asks, then ask again.");
   assert.equal(p.$("#fr-msg").dataset.kind, "info");
   assert.equal(p.$("#fr-as-wrap").hidden, false);
-  assert.equal(p.doc.activeElement, p.$("#fr-as"));
+  assert.ok(p.doc.activeElement === p.$("#fr-as"));
   assert.deepEqual(texts(p.$("#fr-friends")), ["Offline or unknownVegaas StarRemove"], "lines gain their as notes");
   p.$("#fr-as").value = "Star";
   await p.$("#fr-add").fire("submit");
@@ -449,7 +450,7 @@ test("before the account's names are known, one name asks once they are read", a
   await settle();
   assert.deepEqual(f.calls.at(-1), { key: "POST /api/me/friends", body: { name: "Comet", as: "Nova" } });
   assert.equal(p.$("#fr-msg").textContent, "Asked Comet to be friends.");
-  assert.equal(p.doc.activeElement, p.$("#fr-msg"), "focus moves to the answer");
+  assert.ok(p.doc.activeElement === p.$("#fr-msg"), "focus moves to the answer");
 });
 
 test("if the account's names still cannot be read, asking sends nothing and says why", async () => {
@@ -463,7 +464,7 @@ test("if the account's names still cannot be read, asking sends nothing and says
   await settle();
   assert.ok(!f.calls.some((c) => c.key === "POST /api/me/friends"));
   assert.match(p.$("#fr-msg").textContent, /^Your pilot names could not be read, so nothing was sent\./);
-  assert.equal(p.doc.activeElement, p.$("#fr-name"));
+  assert.ok(p.doc.activeElement === p.$("#fr-name"));
   assert.equal(p.$("#fr-ask").disabled, false);
 });
 
@@ -476,7 +477,7 @@ test("a change whose answer has no words still moves focus to the answer", async
   await buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
   await settle();
   assert.equal(p.$("#fr-msg").textContent, "Done.");
-  assert.equal(p.doc.activeElement, p.$("#fr-msg"));
+  assert.ok(p.doc.activeElement === p.$("#fr-msg"));
 });
 
 test("no ask ever leaves out which name asks", async () => {
@@ -533,4 +534,124 @@ test("Ask waits while the account's names are read", async () => {
   await settle();
   assert.equal(base.calls.filter((c) => c.key === "POST /api/me/friends").length, 1);
   assert.equal(p.$("#fr-ask").disabled, false);
+});
+
+test("a quiet refresh keeps keyboard focus where it was", async () => {
+  const f = routes({ "GET /api/me/friends": [200, LIST], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  const remove = buttonIn(p.$("#fr-friends").children[0], "Remove");
+  remove.focus();
+  p.timers[0].fn();
+  await settle();
+  assert.ok(p.doc.activeElement === remove, "the same button, not redrawn");
+  assert.equal(buttonIn(p.$("#fr-friends").children[0], "Remove"), remove);
+});
+
+test("a refresh that changes the list puts focus back on the same line's button", async () => {
+  let list = LIST;
+  const f = routes({ "GET /api/me/friends": [200, () => list], "GET /api/me": [200, ME] });
+  const p = await openFriends(mount, f);
+  buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").focus();
+  list = { ...LIST, friends: [friend("Altair"), ...LIST.friends] };
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-friends").children.length, 2, "redrawn");
+  const now = buttonIn(p.$("#fr-outgoing").children[0], "Withdraw");
+  assert.ok(p.doc.activeElement === now);
+});
+
+test("a read that lands while a change runs is dropped, so no button comes back to life", async () => {
+  let slowRead = false, releaseRead, releaseAct;
+  const readGate = new Promise((r) => { releaseRead = r; });
+  const actGate = new Promise((r) => { releaseAct = r; });
+  const base = routes({ "GET /api/me/friends": [200, () => (slowRead ? { ...LIST, friends: [friend("Altair"), ...LIST.friends] } : LIST)], "GET /api/me": [200, ME] });
+  const f = async (path, init = {}) => {
+    if (slowRead && path === "/api/me/friends" && (init.method || "GET") === "GET") await readGate;
+    if ((init.method || "GET") === "DELETE") {
+      await actGate;
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ message: "Done.", list: EMPTY }) };
+    }
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  slowRead = true;
+  p.timers[0].fn(); // a refresh starts and waits
+  await settle(5);
+  buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle(5);
+  releaseRead(); // the refresh answers while the withdraw is still on its way
+  await settle();
+  assert.equal(p.$("#fr-friends").children.length, 1, "the late read is not drawn");
+  const all = p.root.querySelectorAll("button");
+  assert.ok(all.length > 0);
+  assert.ok(all.every((b) => b.disabled), "every button still waits");
+  releaseAct();
+  await settle();
+  assert.equal(p.$("#fr-outgoing-sec").hidden, true);
+  assert.equal(p.$("#fr-ask").disabled, false);
+});
+
+test("with two names nothing is chosen for you, and the choice is kept for the next ask", async () => {
+  const bodies = [];
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME2],
+    "POST /api/me/friends": [200, (b) => { bodies.push(b); return { message: "Asked.", state: "asked", list: EMPTY }; }],
+  });
+  const p = await openFriends(mount, f);
+  assert.equal(p.$("#fr-as").value, "");
+  assert.equal(p.$("#fr-as").children[0].textContent, "Choose a name");
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.equal(bodies.length, 0, "nothing sent before a name is chosen");
+  assert.equal(p.$("#fr-msg").textContent, "Choose which of your names asks, then ask again.");
+  assert.ok(p.doc.activeElement === p.$("#fr-as"));
+  assert.equal(p.$("#fr-ask").disabled, false);
+  p.$("#fr-as").value = "Star";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  p.$("#fr-name").value = "Rigel";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(bodies, [{ name: "Comet", as: "Star" }, { name: "Rigel", as: "Star" }]);
+});
+
+test("when the chosen name leaves the account, the page says so and picks no other", async () => {
+  let me = ME2;
+  const bodies = [];
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, () => me],
+    "POST /api/me/friends": [200, (b) => { bodies.push(b); return { message: "Asked.", state: "asked", list: EMPTY }; }],
+  });
+  const p = await openFriends(mount, f);
+  p.$("#fr-as").value = "Star";
+  me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] };
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent, "Star is no longer one of your pilot names. Choose which name asks.");
+  assert.equal(p.$("#fr-as").value, "");
+  p.$("#fr-name").value = "Comet";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.equal(bodies.length, 0);
+
+  p.$("#fr-as").value = "Orbit";
+  me = ME;
+  p.timers[0].fn();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent, "Orbit is no longer one of your pilot names. Asks now come from Nova.");
+  assert.equal(p.$("#fr-as-wrap").hidden, true);
+});
+
+test("focus comes back to the right line when one pilot asked two of your names", async () => {
+  let list = { ...EMPTY, incoming: [{ name: "Comet", as: "Nova", since: 1 }, { name: "Comet", as: "Star", since: 2 }] };
+  const f = routes({ "GET /api/me/friends": [200, () => list], "GET /api/me": [200, ME2] });
+  const p = await openFriends(mount, f);
+  buttonIn(p.$("#fr-incoming").children[1], "Decline").focus();
+  list = { ...list, friends: [friend("Vega")] };
+  p.timers[0].fn();
+  await settle();
+  const li = p.$("#fr-incoming").children[1];
+  assert.equal(li.dataset.as, "Star");
+  assert.ok(p.doc.activeElement === buttonIn(li, "Decline"));
 });

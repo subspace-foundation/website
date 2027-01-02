@@ -93,21 +93,48 @@ export function mount(doc = document, env = {}) {
     b.addEventListener("click", onClick);
     return b;
   };
-  const line = (...parts) => {
+  const line = (f, ...parts) => {
     const li = el("li", "fr-line");
+    li.dataset.name = f.name;
+    li.dataset.as = f.as;
     li.append(...parts.filter(Boolean));
     return li;
   };
 
-  // Every change answers with the whole list; show it, and the service's words.
+  // Which line's button has keyboard focus: { list, name, as, text }, or null.
+  const focusedButton = () => {
+    for (const list of ["#fr-incoming", "#fr-friends", "#fr-outgoing"]) {
+      for (const li of $(list).children) {
+        for (const b of li.querySelectorAll("button")) {
+          if (b === doc.activeElement) return { list, name: li.dataset.name, as: li.dataset.as, text: b.textContent };
+        }
+      }
+    }
+    return null;
+  };
+  const refocus = (at) => {
+    if (!at) return;
+    // HTMLCollection and NodeList have no find: make arrays first
+    const li = Array.from($(at.list).children).find((l) => l.dataset.name === at.name && l.dataset.as === at.as);
+    const b = li && Array.from(li.querySelectorAll("button")).find((x) => x.textContent === at.text);
+    if (b) b.focus();
+  };
+
+  // Every change answers with the whole list; show it, and the service's words. The same list
+  // (a quiet 30 s refresh) draws nothing, so focus and place stay put.
   let shown = {};
+  let drawn = "";
   const show = (data) => {
     shown = data;
+    const key = JSON.stringify([data, myNames.length > 1]);
+    if (key === drawn) return;
+    drawn = key;
+    const at = focusedButton();
     const friends = Array.isArray(data.friends) ? data.friends : [];
     const incoming = Array.isArray(data.incoming) ? data.incoming : [];
     const outgoing = Array.isArray(data.outgoing) ? data.outgoing : [];
     $("#fr-incoming").replaceChildren(...incoming.map((f) => {
-      const li = line(pilot(f.name), el("span", "fr-dim", "wants to be friends"), asNote(f), el("span", "fr-acts"));
+      const li = line(f, pilot(f.name), el("span", "fr-dim", "wants to be friends"), asNote(f), el("span", "fr-acts"));
       li.lastChild.append(
         button("Accept", "btn-primary", () => act("POST", f, `Accepting ${f.name}…`)),
         button("Decline", "btn-secondary", () => act("DELETE", f, `Turning down ${f.name}…`)));
@@ -120,7 +147,7 @@ export function mount(doc = document, env = {}) {
       const p = presenceWords(f);
       const badge = el("span", "fr-badge", p.label);
       badge.dataset.kind = p.kind;
-      const li = line(badge, pilot(f.name), whereNote(p), asNote(f), el("span", "fr-acts"));
+      const li = line(f, badge, pilot(f.name), whereNote(p), asNote(f), el("span", "fr-acts"));
       li.lastChild.append(button("Remove", "btn-secondary", () => {
         if (ask(`Remove ${f.name} from your friends?`)) act("DELETE", f, `Removing ${f.name}…`);
       }));
@@ -130,7 +157,7 @@ export function mount(doc = document, env = {}) {
     $("#fr-presence").hidden = friends.length === 0 || friends.some((f) => typeof f.online === "boolean");
 
     $("#fr-outgoing").replaceChildren(...outgoing.map((f) => {
-      const li = line(pilot(f.name), asNote(f), el("span", "fr-acts"));
+      const li = line(f, pilot(f.name), asNote(f), el("span", "fr-acts"));
       li.lastChild.append(button("Withdraw", "btn-secondary", () => act("DELETE", f, `Withdrawing your request to ${f.name}…`)));
       return li;
     }));
@@ -140,6 +167,7 @@ export function mount(doc = document, env = {}) {
     $("#fr-limits").textContent = max.friends && max.waiting
       ? `Up to ${max.friends} friends, and ${max.waiting} requests waiting for an answer, over all your names.`
       : "";
+    refocus(at);
   };
 
   // After a change the lists are rebuilt: keyboard focus moves to the answer, not the page.
@@ -184,7 +212,7 @@ export function mount(doc = document, env = {}) {
     }
     setBusy(true);
     say($("#fr-msg"), `Asking ${name}…`, "info");
-    // Which name asks must be known first: the service must never pick it for an account with two.
+    // Which name asks must be known first: no ask leaves the pick to the service.
     if (!namesKnown) {
       const me = await call("/api/me");
       if (me.status === 401) { setBusy(false); return signedOut(); }
@@ -194,13 +222,13 @@ export function mount(doc = document, env = {}) {
         $("#fr-name").focus();
         return;
       }
-      if (myNames.length > 1) {
-        setBusy(false);
-        say($("#fr-msg"), "Choose which of your names asks, then ask again.", "info");
-        $("#fr-as").focus();
-        show(shown); // the lines gain their "as" notes
-        return;
-      }
+      show(shown); // with two names the lines gain their "as" notes
+    }
+    if (myNames.length > 1 && !myNames.includes($("#fr-as").value)) {
+      setBusy(false);
+      say($("#fr-msg"), "Choose which of your names asks, then ask again.", "info");
+      $("#fr-as").focus();
+      return;
     }
     const body = { name };
     body.as = myNames.length > 1 ? $("#fr-as").value : myNames[0];
@@ -221,14 +249,23 @@ export function mount(doc = document, env = {}) {
 
   // The account's names for "As", from a read of /api/me. A failed read keeps the names it had
   // (asking must never fall back to whichever name the service would pick); true once known.
+  // With two or more the picker starts on "Choose a name" and keeps the last one chosen; if the
+  // chosen name leaves the account, the page says so rather than picking another.
   function takeNames(me) {
     const names = me.ok && me.data && Array.isArray(me.data.names)
       ? me.data.names.map((n) => (typeof n === "string" ? n : n && n.name)).filter(Boolean) : [];
     if (names.length && names.join("\n") !== myNames.join("\n")) {
       const was = $("#fr-as").value;
       myNames = names;
-      $("#fr-as").replaceChildren(...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
-      if (myNames.includes(was)) $("#fr-as").value = was;
+      const none = el("option", "", "Choose a name");
+      none.value = "";
+      $("#fr-as").replaceChildren(none, ...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
+      $("#fr-as").value = myNames.includes(was) ? was : "";
+      if (was && !myNames.includes(was)) {
+        say($("#fr-msg"), myNames.length > 1
+          ? `${was} is no longer one of your pilot names. Choose which name asks.`
+          : `${was} is no longer one of your pilot names. Asks now come from ${myNames[0]}.`);
+      }
     }
     if (names.length) namesKnown = true;
     $("#fr-as-wrap").hidden = myNames.length < 2;
@@ -239,7 +276,7 @@ export function mount(doc = document, env = {}) {
   async function load() {
     const mine = ++ticket;
     const [r, me] = await Promise.all([call("/api/me/friends"), call("/api/me")]);
-    if (mine !== ticket) return;
+    if (mine !== ticket || busy) return;
     if (r.status === 401) return signedOut();
     if (!r.ok) {
       if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${messageFor(r)}`);
