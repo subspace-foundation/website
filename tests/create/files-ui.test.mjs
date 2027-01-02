@@ -12,7 +12,8 @@ import { openPack, ON_TOP_LINES } from "../../static/create/open.js";
 import { buildPack } from "../../static/create/core.js";
 import { Editor } from "../../static/create/editor.js";
 import { designerFiles, writeDesign, readDesign, DESIGN_FORMAT, RUNTIME_VERSION, DESIGN_PATH, MAIN_PATH, MAIN_LUA_STUB } from "../../static/create/design.js";
-import { createFilesView, openDesign, withScripts, turnLayer, turnIntoLua, lineNotes, fitKey, ownerOf, insertAfterLoad, brokenBytes } from "../../static/create/files-page.js";
+import { createFilesView, openDesign, withScripts, turnLayer, turnIntoLua, lineNotes, fitKey, ownerOf, insertAfterLoad, brokenBytes,
+  arenaUpdate, addArenaEnds, applyArenaUpdate } from "../../static/create/files-page.js";
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const RUNTIME = await readFile(new URL("../../static/create/designer/runtime.lua", import.meta.url), "utf8");
@@ -293,6 +294,68 @@ test("the rules that act on a turned layer become handlers in its Lua, and leave
   assert.match(t.lua, /design\.on\('arena_enter', function\(ev\)\n\s+-- Entering an arena ends my kill chains, as in the runtime \(1\.11\.1\)\.\n\s+for k in pairs\(chains\) do if string\.sub\(k, 1, 10\) == 'kill\.mine\|' then chains\[k\] = nil end end\n\s+end\)/,
     "entering an arena ends them too");
   assert.doesNotMatch(t.lua, /'other'/, "rules on elements that stay are the design's");
+});
+
+// A layer turned into Lua as the creator turns it now, and as it did before runtime 1.11.1 (the
+// same, without the arena handler that ends its kill chains).
+const ARENA_LINES = /\n {2}design\.on\('arena_enter', function\(ev\)\n {4}-- Entering an arena ends my kill chains, as in the runtime \(1\.11\.1\)\.\n[^\n]*\n {2}end\)/;
+function turnedChain(runtime = RUNTIME_VERSION, label = "title") {
+  const d = design([{ ...TITLE, id: label, visible: "shown" }]);
+  d.runtime = runtime;
+  d.rules = [{ id: "combo", when: "kill.mine", within: 2, cond: { chain_at_least: 2 }, actions: [{ act: "show", target: label }] }];
+  const ed = new Editor(d, { scripts: { [MAIN_PATH]: MAIN_LUA_STUB } });
+  const t = turnIntoLua(ed, "hud");
+  assert.equal(t.ok, true, t.why);
+  const now = ed.scripts[MAIN_PATH];
+  assert.match(now, ARENA_LINES, "a turn writes the arena handler now");
+  return { ed, now, before: now.replace(ARENA_LINES, "") };
+}
+
+test("a layer turned into Lua before 1.11.1 gets the arena's end back exactly as a turn writes it now", () => {
+  const { ed, now, before } = turnedChain();
+  assert.notEqual(before, now);
+  assert.deepEqual(arenaUpdate(ed.design, { [MAIN_PATH]: before }), { runtime: false, turned: 1, from: RUNTIME_VERSION });
+  assert.equal(addArenaEnds(before), now, "the handler goes right after the death handler, as turnLayer puts it");
+  assert.equal(arenaUpdate(ed.design, { [MAIN_PATH]: now }), null, "one turned now needs nothing");
+  assert.equal(addArenaEnds(now), now);
+  // Each line keeps its own ending; the new ones take the file's.
+  const crlf = before.replace(/\n/g, "\r\n");
+  assert.equal(addArenaEnds(crlf), now.replace(/\n/g, "\r\n"));
+  // Two turned layers: each gets its own, inside its own block (its own chains).
+  const second = turnedChain(RUNTIME_VERSION, "other");
+  const both = insertAfterLoad(before, second.before.split("\n").filter((l, i, all) => {
+    const from = all.findIndex((x) => / layer, turned into Lua by the pack creator \(/.test(x));
+    const to = all.findIndex((x) => /^-- \(end of the .* layer\)$/.test(x));
+    return i >= from && i <= to;
+  }).join("\n"));
+  assert.equal(arenaUpdate(ed.design, { [MAIN_PATH]: both }).turned, 2);
+  const fixed = addArenaEnds(both);
+  assert.equal((fixed.match(/Entering an arena ends my kill chains/g) || []).length, 2);
+  assert.equal(arenaUpdate(ed.design, { [MAIN_PATH]: fixed }), null);
+});
+
+test("an arena update is offered only where the count goes on across arenas, and is one undo step", () => {
+  const chain = { id: "c", when: "kill.mine", within: 3, cond: { chain_is: 2 }, actions: [] };
+  const d = (runtime, rules) => ({ ...design([]), runtime, rules });
+  assert.deepEqual(arenaUpdate(d("1.11.0", [chain])), { runtime: true, turned: 0, from: "1.11.0" });
+  assert.deepEqual(arenaUpdate(d("1.8.0", [chain])), { runtime: true, turned: 0, from: "1.8.0" });
+  assert.equal(arenaUpdate(d("1.11.1", [chain])), null, "already on it");
+  assert.equal(arenaUpdate(d("1.11.0", [{ ...chain, when: "kill" }])), null, "every pilot's kills go on");
+  assert.equal(arenaUpdate(d("1.11.0", [{ ...chain, within: undefined }])), null, "not in a row");
+  assert.equal(arenaUpdate(d("1.11.0", [])), null);
+  const main = { [MAIN_PATH]: "local n = design.chain('kill.mine', 3)\n" };
+  assert.deepEqual(arenaUpdate(d("1.11.0", []), main), { runtime: true, turned: 0, from: "1.11.0" }, "its own Lua asks for the count");
+  // A design turned before 1.11.1, and on an older runtime too: one step brings both up.
+  const { before } = turnedChain();
+  const ed = new Editor(d("1.10.0", [chain]), { scripts: { [MAIN_PATH]: before } });
+  assert.deepEqual(arenaUpdate(ed.design, ed.scripts), { runtime: true, turned: 1, from: "1.10.0" });
+  applyArenaUpdate(ed);
+  assert.equal(ed.design.runtime, RUNTIME_VERSION);
+  assert.equal(ed.scripts[MAIN_PATH], addArenaEnds(before));
+  assert.equal(arenaUpdate(ed.design, ed.scripts), null);
+  ed.undo();
+  assert.equal(ed.design.runtime, "1.10.0", "one undo step");
+  assert.equal(ed.scripts[MAIN_PATH], before);
 });
 
 test("what a turned layer's Lua can't follow stays in the design, naming the rule", () => {

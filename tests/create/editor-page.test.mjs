@@ -1,7 +1,8 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf, lookBadge, lookReasons } from "../../static/create/editor-page.js";
+import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf, lookBadge, lookReasons,
+  arenaNotice, arenaDismissKey } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
 import { ogg } from "./ogg.mjs";
@@ -267,4 +268,24 @@ test("the page wires the look reasons: the row's select button is described by t
   const insp = src.slice(src.indexOf("\n  function renderInspector("));
   assert.match(insp, /const lookSlot = el\("div", \{ id: "e-look-slot" \}\);/);
   assert.match(insp, /\.\.\.notes, lookSlot, \.\.\.sections/, "under the element's other problems");
+});
+
+test("the arena update's line says what's behind and what Update changes, with Update and Not now", async () => {
+  const { el } = page([]);
+  const calls = [];
+  const on = { onUpdate: () => calls.push("update"), onDismiss: () => calls.push("dismiss") };
+  assert.equal(arenaNotice(el, null, on), null, "nothing to update: no line");
+  const runtime = arenaNotice(el, { runtime: true, turned: 0, from: "1.11.0" }, on);
+  assert.equal(runtime.role, "status");
+  assert.equal(runtime.all()[1].textContent, "Since runtime 1.11.1, entering another arena ends a kill count, as the help says. This design doesn't yet: it runs on runtime 1.11.0, on which a kill count goes on across arenas. Update moves the design to this runtime: one undo step, and Files & Lua shows the change.");
+  const turned = arenaNotice(el, { runtime: false, turned: 1, from: "1.11.1" }, on);
+  assert.match(turned.textContent, /This design doesn't yet: a layer you turned into Lua counts kills in a row the same way\. Update adds the arena's end to that layer's Lua in main\.lua:/);
+  const both = arenaNotice(el, { runtime: true, turned: 2, from: "1.9.0" }, on);
+  assert.match(both.textContent, /it runs on runtime 1\.9\.0, on which a kill count goes on across arenas, and 2 layers you turned into Lua count kills in a row the same way\. Update moves the design to this runtime and adds the arena's end to those layers' Lua in main\.lua:/);
+  const buttons = both.all().filter((x) => x.tagName === "BUTTON");
+  assert.deepEqual(buttons.map((b) => b.textContent), ["Update", "Not now"]);
+  await buttons[0].fire("click");
+  await buttons[1].fire("click");
+  assert.deepEqual(calls, ["update", "dismiss"]);
+  assert.notEqual(arenaDismissKey("a.pack"), arenaDismissKey("b.pack"), "one dismissal for each pack");
 });

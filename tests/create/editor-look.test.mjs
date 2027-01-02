@@ -176,3 +176,49 @@ test("a Layers badge follows the files a recipe takes away and puts back", async
   assert.ok(assets().includes("timer-digits-round"), "Redo brought the digits back");
   assert.equal(badgeOf($, "pic"), null, "and the badge went");
 });
+
+// ---- runtime 1.11.1's arena update ----------------------------------------------------------------
+
+const CHAINS_MY_KILLS = { id: "c", when: "kill.mine", within: 3, cond: { chain_is: 2 }, actions: [] };
+const arenaNoticeOf = ($) => $("e-arena").all().find((e) => e.className === "c2-arena-update") ?? null;
+const arenaButton = ($, label) => $("e-arena").all().find((e) => e.tagName === "BUTTON" && e.textContent === label);
+/** `globalThis.localStorage` as `value` for this test (the page reads it as it mounts). */
+function storageFor(t, value) {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value });
+  t.after(() => { if (saved) Object.defineProperty(globalThis, "localStorage", saved); else delete globalThis.localStorage; });
+}
+
+test("an older design that counts kills across arenas offers the update on opening, not again once put off", async (t) => {
+  const kept = new Map();
+  storageFor(t, { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) });
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  await open(ed, { runtime: "1.11.0", rules: [CHAINS_MY_KILLS] });
+  assert.match(arenaNoticeOf($).textContent, /This design doesn't yet: it runs on runtime 1\.11\.0, on which a kill count goes on across arenas\./);
+  arenaButton($, "Not now").click();
+  assert.equal(arenaNoticeOf($), null);
+  assert.deepEqual([...kept.values()], ["1"], "this browser keeps it");
+  await open(ed, { runtime: "1.11.0", rules: [CHAINS_MY_KILLS] });
+  assert.equal(arenaNoticeOf($), null, "not on every open, once put off for this pack");
+  await open(ed, { runtime: "1.11.1", rules: [CHAINS_MY_KILLS] });
+  assert.equal(arenaNoticeOf($), null, "a design on 1.11.1 has nothing to update");
+  await open(ed, { runtime: "1.11.0", rules: [{ ...CHAINS_MY_KILLS, when: "kill" }] });
+  assert.equal(arenaNoticeOf($), null, "every pilot's kills in a row go on across arenas in 1.11.1 too");
+});
+
+test("the arena update's Update brings the design up in one step, and Not now holds where storage is blocked", async (t) => {
+  storageFor(t, undefined);
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  await open(ed, { runtime: "1.10.0", rules: [CHAINS_MY_KILLS] });
+  arenaButton($, "Update").click();
+  assert.equal(arenaNoticeOf($), null, "updated: nothing left to offer");
+  $("e-undo").click();
+  assert.match(arenaNoticeOf($)?.textContent ?? "", /runs on runtime 1\.10\.0/, "undone: offered again");
+  arenaButton($, "Not now").click();
+  assert.equal(arenaNoticeOf($), null);
+  $("e-redo").click();
+  $("e-undo").click();
+  assert.equal(arenaNoticeOf($), null, "put off for this page, with no storage to keep it");
+});

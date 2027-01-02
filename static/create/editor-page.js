@@ -20,7 +20,7 @@ import { createWhenView } from "./when-page.js";
 import { elementProblems } from "./rules.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
-import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
+import { createFilesView, openDesign, withScripts, brokenBytes, arenaUpdate, applyArenaUpdate } from "./files-page.js";
 import { createLookView } from "./look-page.js";
 import { createSkinsView, sheetsToWrite, isSkinFile, rollPath, skinList } from "./skins-page.js";
 import { createNameEffectsView, nfxSave } from "./name-effects-page.js";
@@ -100,6 +100,28 @@ export function skinsSet(design, manifest, rollOk) {
  * The line under the assets about the pack's size: { text, warn, over }, `warn` past the 2.5 MiB
  * advice, `over` past the 4 MiB limit (a save is refused then: sizeRefusal).
  */
+/**
+ * The line offering a design made before runtime 1.11.1 the arena ends (files-page.js arenaUpdate):
+ * what changes, an Update button and a Not now, or null for no update. `onUpdate` and `onDismiss`
+ * run on the buttons.
+ */
+export function arenaNotice(el, update, { onUpdate, onDismiss }) {
+  if (!update) return null;
+  const parts = [];
+  if (update.runtime) parts.push(`it runs on runtime ${update.from ?? "an older one"}, on which a kill count goes on across arenas`);
+  if (update.turned) parts.push(`${update.turned === 1 ? "a layer" : `${update.turned} layers`} you turned into Lua ${update.turned === 1 ? "counts" : "count"} kills in a row the same way`);
+  const what = [update.runtime ? "moves the design to this runtime" : null,
+    update.turned ? `adds the arena's end to ${update.turned === 1 ? "that layer's" : "those layers'"} Lua in main.lua` : null].filter(Boolean).join(" and ");
+  return el("div", { class: "c2-arena-update", role: "status" },
+    el("p", { textContent: `Since runtime 1.11.1, entering another arena ends a kill count, as the help says. This design doesn't yet: ${parts.join(", and ")}. Update ${what}: one undo step, and Files & Lua shows the change.` }),
+    el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Update", onclick: () => onUpdate() }),
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Not now", onclick: () => onDismiss() })));
+}
+
+/** The browser's key for a dismissed arena update, one for each pack. */
+export const arenaDismissKey = (packId) => `c2-arena-update-dismissed:${packId}`;
+
 export function packSizeNote(bytes) {
   const over = bytes > PACK_LIMIT;
   return {
@@ -339,6 +361,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // The look first: the editor's first render checks values bound to it against this pack's look.
     lookView.open();
     openDesignIn(opened.design, opened.scripts);
+    showArenaUpdate();
     if (startTab && !session.broken) tab = startTab;
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
@@ -380,7 +403,29 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     ed.onChange((kind) => {
       if (kind === "design") { scheduleSave(); renderAll(!fromInspector); }
       else renderAll(true);
+      showArenaUpdate();
     });
+  }
+
+  // A design made before runtime 1.11.1 that still counts kills across arenas: a line under the
+  // title offers to bring it up (arenaNotice), until the author updates it or says Not now, which
+  // this browser keeps for that pack (and this page too, where storage is blocked).
+  const arenaPutOff = new Set();
+  function arenaDismissed() {
+    if (arenaPutOff.has(session.packId)) return true;
+    try { return storage?.getItem(arenaDismissKey(session.packId)) === "1"; } catch { return false; }
+  }
+  function showArenaUpdate() {
+    const update = session && ed && !session.broken && !arenaDismissed() ? arenaUpdate(ed.design, ed.scripts) : null;
+    const notice = arenaNotice(el, update, {
+      onUpdate: () => applyArenaUpdate(ed),
+      onDismiss: () => {
+        arenaPutOff.add(session.packId);
+        try { storage?.setItem(arenaDismissKey(session.packId), "1"); } catch { /* storage blocked: gone until the page closes */ }
+        $("e-arena").replaceChildren();
+      },
+    });
+    $("e-arena").replaceChildren(...(notice ? [notice] : []));
   }
 
   async function loadBitmap(path) {

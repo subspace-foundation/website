@@ -9,7 +9,7 @@
 
 import { designLines, luaValue, readDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
 import { initScripts, splitLines, mainEnding } from "./scripts.js";
-import { GROUPS, KINDS, groupOf, eventTokensIn } from "./editor.js";
+import { GROUPS, KINDS, groupOf, eventTokensIn, runtimeNeeded } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 import { ON_TOP_LINES } from "./open.js";
@@ -843,6 +843,84 @@ export function turnLayer(design, groupId, main = undefined, scripts = {}) {
     }
     return [...helpers, ...out];
   }
+}
+
+// ---- runtime 1.11.1: entering an arena ends my kill chains ----------------------------------------
+
+// The lines a turned layer's Lua ends its kill chains with: on my death since it could count them,
+// and on entering an arena since runtime 1.11.1 (turnLayer above writes both).
+const DEATH_ENDS = "-- My death ends my kill chains, as in the runtime.";
+const ARENA_ENDS = "-- Entering an arena ends my kill chains, as in the runtime (1.11.1).";
+const TURNED_START = /^-- .* layer, turned into Lua by the pack creator \(/;
+const TURNED_END = /^-- \(end of the .* layer\)$/;
+const OLD_ARENA = "1.11.1";
+const olderThan = (a, b) => String(a ?? "0").localeCompare(b, "en", { numeric: true }) < 0;
+
+/**
+ * In main.lua, the turned layers whose Lua counts my kills in a row but goes on counting across
+ * arenas (turned before runtime 1.11.1): for each, the index of the line that ends its death
+ * handler, where the arena handler goes.
+ */
+function arenaGaps(main) {
+  const lines = splitLines(String(main ?? "")).map((l) => l.text);
+  const at = [];
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (TURNED_START.test(lines[i])) start = i;
+    else if (start >= 0 && TURNED_END.test(lines[i].trim())) {
+      const block = lines.slice(start, i);
+      const death = block.findIndex((l) => l.trim() === DEATH_ENDS);
+      if (death >= 0 && !block.some((l) => l.trim() === ARENA_ENDS)) {
+        const end = block.findIndex((l, j) => j > death && l.trim() === "end)");
+        if (end >= 0) at.push(start + end);
+      }
+      start = -1;
+    }
+  }
+  return at;
+}
+
+/**
+ * What a design made before runtime 1.11.1 needs so that entering an arena ends my kill count, as
+ * the pack creator's help says, or null when nothing: `runtime` when it counts my kills in a row
+ * (its rules, or its own Lua asking the runtime) on an older runtime, and `turned`, how many
+ * layers turned into Lua count them without ending the count on entering an arena.
+ */
+export function arenaUpdate(design, scripts = {}) {
+  const runtime = runtimeNeeded(design, scripts) === OLD_ARENA && olderThan(design.runtime, OLD_ARENA);
+  const turned = typeof scripts[MAIN_PATH] === "string" ? arenaGaps(scripts[MAIN_PATH]).length : 0;
+  return runtime || turned ? { runtime, turned, from: design.runtime ?? null } : null;
+}
+
+/**
+ * main.lua with an arena handler after each turned layer's death handler that lacks one: the same
+ * lines turnLayer writes now, at that handler's indent and in the file's line ending.
+ */
+export function addArenaEnds(main) {
+  const gaps = arenaGaps(main);
+  if (!gaps.length) return main;
+  const lines = splitLines(main);
+  const nl = mainEnding(lines);
+  for (const g of gaps.reverse()) {
+    const pad = /^\s*/.exec(lines[g].text)[0];
+    const add = [
+      `${pad}design.on('arena_enter', function(ev)`,
+      `${pad}  ${ARENA_ENDS}`,
+      `${pad}  for k in pairs(chains) do if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end end`,
+      `${pad}end)`,
+    ].map((text) => ({ text, eol: nl }));
+    if (!lines[g].eol) lines[g] = { ...lines[g], eol: nl };
+    lines.splice(g + 1, 0, ...add);
+  }
+  return lines.map((l) => l.text + l.eol).join("");
+}
+
+/** Brings a design up to runtime 1.11.1's arena ends in the editor `ed`, as one undo step. */
+export function applyArenaUpdate(ed) {
+  ed.change((d, scripts) => {
+    if (olderThan(d.runtime, RUNTIME_VERSION)) d.runtime = RUNTIME_VERSION;
+    if (typeof scripts[MAIN_PATH] === "string") scripts[MAIN_PATH] = addArenaEnds(scripts[MAIN_PATH]);
+  });
 }
 
 // The line of main.lua that loads the design, when design.install follows it: the turned Lua goes
