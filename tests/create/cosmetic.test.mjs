@@ -5,6 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { page, installDocument } from "./dom.mjs";
+import { designTexts } from "../../static/create/editor.js";
 import { designGameState, scriptGameState, namedGameState, withoutLuaComments, gameStateUses, cosmeticPanel } from "../../static/create/cosmetic.js";
 import { isCosmetic as fromSkins } from "../../static/create/skins-page.js";
 import { createNameEffectsView, STARTS } from "../../static/create/name-effects-page.js";
@@ -70,6 +71,7 @@ test("a hand-written design that isn't what the editor writes: no game state fou
     null,
   ];
   for (const d of odd) assert.deepEqual(designGameState(d), [], JSON.stringify(d));
+  for (const d of [null, undefined, 5]) assert.deepEqual(designTexts(d), [], `designTexts(${d})`);
   // The panel shows the choice over such a design without throwing.
   assert.equal(panel({ ...odd[0], cosmetic: true }).nodes[2], null);
   assert.equal(panel({ ...BLANK_DESIGN, ...odd[1], cosmetic: true }).nodes[2], null);
