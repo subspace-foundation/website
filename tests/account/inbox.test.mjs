@@ -1499,3 +1499,274 @@ test("another pilot letting a name go while a send goes leaves that send's failu
   assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
   assert.equal($("#ib-text").value, "to Rigel");
 });
+
+for (const [label, messages] of [["empty", []], ["with a message", [msg({ id: 80, from: "Rigel", to: "Nova", text: "hi", mine: false })]]]) {
+  test(`an old holder's draft and failure don't open in a new holder's conversation (${label}) before the list shows the change`, async () => {
+    let answer;
+    const f = routes(base({
+      "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+      "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+      "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages }),
+      "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+    }));
+    const { $ } = await openInbox(mount, f);
+    const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+    await line(0).click(); // the Rigel the pilot knew
+    await settle();
+    $("#ib-text").value = "for the Rigel I knew";
+    const going = $("#ib-compose").fire("submit");
+    await settle();
+    await line(1).click();
+    await settle();
+    answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+    await going;
+    await settle();
+    // the name changes hands; the list, not read again, still shows the old conversation
+    await $("#ib-new").click();
+    $("#ib-to-name").value = "Rigel";
+    await $("#ib-to").fire("submit");
+    await settle();
+    assert.equal($("#ib-text").value, "");
+    assert.equal($("#ib-msg").textContent, "");
+  });
+}
+
+test("the same holder's conversation, opened again, still has its draft and failure", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  f.calls.length = 0;
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "to Rigel");
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
+});
+
+test("a profile shown again and written on: an older answer for it doesn't open as let go", async () => {
+  let stage = 0, late;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 35, at: NOW - 60 }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=35": () => new Promise((r) => { late = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  stage = 1;
+  await page.refresh(); // hidden at 31
+  stage = 2;
+  await page.refresh(); // shown again, and written on (35)
+  const opening = Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  late(thread()); // an answer from before 35 (messages up to 31), linked
+  await opening;
+  await settle();
+  assert.equal($("#ib-compose").hidden, false);
+  assert.equal($("#ib-gone").hidden, true);
+});
+
+test("an open conversation holding the old holder's last message closes when the release shows", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [msg({ id: 80, text: "sent from a stale page" })] }),
+    "POST /api/me/messages": [200, { message: 80, sent: msg({ id: 80, text: "sent from a stale page" }) }],
+  }));
+  const { $, page } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "sent from a stale page"; // it reaches whoever holds the name now
+  await $("#ib-compose").fire("submit");
+  await settle();
+  stage = 1;
+  await page.refresh();
+  assert.equal($("#ib-compose").hidden, true, "shows message 31, the old holder's last");
+});
+
+test("a draft written with nothing said yet stays when the first message comes in", async () => {
+  let stage = 0;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": () => thread({ messages: stage ? [msg({ id: 60, from: "Rigel", to: "Nova", text: "hello first", mine: false })] : [] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  $("#ib-text").value = "half a thought";
+  await Array.from($("#ib-convlist").children)[0].children[0].click(); // Vega
+  await settle();
+  stage = 1; // Rigel writes first
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  assert.equal($("#ib-text").value, "half a thought");
+});
+
+/** Rigel's conversation open, a send to them refused while Vega's is open: a draft and a failure kept for Rigel. */
+async function failedForRigel(f) {
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  f.answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  return { $, page, line };
+}
+
+test("a holder's own draft and failure don't open in their conversation once it is let go", async () => {
+  let stage = 0;
+  const lists = [[conv(), conv({ id: 50, with: "Vega" })], [conv({ linked: false }), conv({ id: 50, with: "Vega" })]];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=31": () => thread({ linked: stage === 0 }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "POST /api/me/messages": () => new Promise((r) => { f.answer = r; }),
+  }));
+  const { $, page, line } = await failedForRigel(f);
+  stage = 1;
+  await page.refresh();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-msg").textContent, "");
+  assert.equal($("#ib-text").value, "");
+});
+
+test("an open that lands after the list shows the release says no kept failure", async () => {
+  let stage = 0, opens = 0, late;
+  const lists = [[conv(), conv({ id: 50, with: "Vega" })], [conv({ linked: false }), conv({ id: 50, with: "Vega" })]];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=31": () => (opens++ ? new Promise((r) => { late = r; }) : thread()),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "POST /api/me/messages": () => new Promise((r) => { f.answer = r; }),
+  }));
+  const { $, page, line } = await failedForRigel(f);
+  const opening = line(0).click();
+  await settle();
+  stage = 1;
+  await page.refresh();
+  late(thread()); // answered before the release: still linked
+  await opening;
+  await settle();
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-msg").textContent, "");
+  assert.equal($("#ib-text").value, "");
+});
+
+test("a release stays seen while the next holder's conversation shows too", async () => {
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv({ linked: false }), conv({ id: 80, at: NOW - 60 }), conv({ id: 50, with: "Vega" })] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click(); // the old holder's line
+  await settle();
+  // an answer older than the list, still linked: the list shows this holder let go
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-gone").hidden, false);
+});
+
+test("an open conversation showing any of the old holder's messages closes when the release shows", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    // the old holder's 30 and, mixed in by a read after the name changed hands, the next holder's 80
+    "GET /api/me/messages?message=31": thread({ messages: [msg(), msg({ id: 80, from: "Rigel", to: "Nova", text: "who?", mine: false })] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  stage = 1;
+  await page.refresh();
+  assert.equal($("#ib-compose").hidden, true);
+});
+
+test("another pilot's release leaves the open conversation as it is", async () => {
+  let stage = 0;
+  const lists = [[conv(), conv({ id: 50, with: "Vega" })], [conv(), conv({ id: 50, with: "Vega", linked: false })]];
+  const f = routes(base({ "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }) }));
+  const { $, page } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click(); // Rigel: messages 30 and 31, below Vega's 50
+  await settle();
+  stage = 1;
+  await page.refresh();
+  assert.equal($("#ib-compose").hidden, false);
+  assert.equal($("#ib-gone").hidden, true);
+});
+
+test("an open that lands after the release, showing the old holder's messages among the next's, opens let go", async () => {
+  let stage = 0, late;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=31": () => new Promise((r) => { late = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const opening = Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  stage = 1;
+  await page.refresh();
+  late(thread({ messages: [msg(), msg({ id: 80, from: "Rigel", to: "Nova", text: "who?", mine: false })] }));
+  await opening;
+  await settle();
+  assert.equal($("#ib-compose").hidden, true);
+});
+
+test("an open that lands after the list shows the release opens let go, even if the next list read fails", async () => {
+  let stage = 0, late;
+  const lists = [
+    () => inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    () => inbox({ conversations: [conv({ linked: false }), conv({ id: 50, with: "Vega" })] }),
+    () => [500, { error: { code: "internal", message: "Try again." } }],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => lists[stage](),
+    "GET /api/me/messages?message=31": () => new Promise((r) => { late = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const opening = Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  stage = 1;
+  await page.refresh();
+  stage = 2;
+  late(thread());
+  await opening;
+  await settle();
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-gone").hidden, false);
+});

@@ -84,40 +84,36 @@ export function mount(doc = document, env = {}) {
   // again gives a second conversation of the same two names (the old one stays, unlinked). The
   // service names no holder, so the page goes by message ids, which only grow: a holder's
   // unlinked conversation ends at its newest message (it takes no more), and everything to a
-  // later holder comes after it. So what was written against messages up to that id (a draft, a
-  // failed send, the open conversation, a send on its way) was that holder's or an earlier one's,
-  // and goes when the list shows them let go; what came after is the next holder's and stays.
-  // Unsure (nothing shown yet), it goes: nothing ever passes to the next holder.
+  // later holder comes after it. So an open conversation showing any message up to that id is
+  // that holder's (or shows theirs) and closes when the list shows them let go; a draft or failed
+  // send notes the newest message shown when it was written, and opens again only in a
+  // conversation that still shows that message, which a later holder's never does. One written
+  // with no message shown opens in a conversation of the two names again: nothing was said yet.
   const pairOf = (c) => [c.as, c.with].map(String).join("\u0000").toLowerCase();
-  // the unlinked conversations the list shows ("pair#id"); one shown linked again (a profile
-  // the admins hid and then showed) leaves it, so a later release is seen
-  const goneSeen = new Set();
+  // the unlinked conversations the last list read shows ("pair#id")
+  let goneShown = new Set();
   /** The newest message id of a let-go holder of pair `k` at or after message `id`, or 0. */
   function goneSince(k, id) {
     let at = 0;
-    for (const g of goneSeen) {
+    for (const g of goneShown) {
       const i = g.lastIndexOf("#");
       const n = Number(g.slice(i + 1));
       if (g.slice(0, i) === k && n >= id && n > at) at = n;
     }
     return at;
   }
+  /** The ids of the messages the open conversation shows. */
+  const shownIds = () => Array.from($("#ib-msglist").children).map((li) => Number(li.dataset.id) || 0).filter((n) => n > 0);
   /** The newest message the open conversation shows, or 0. */
-  function newestShown() {
-    let n = 0;
-    for (const li of Array.from($("#ib-msglist").children)) n = Math.max(n, Number(li.dataset.id) || 0);
-    return n;
-  }
+  const newestShown = () => Math.max(0, ...shownIds());
 
   let myNames = [];
 
-  /** The holder of conversation `c`'s other name, up to its message `c.id`, let it go: their draft
-      and failure go, and if their conversation is open it shows as let go. */
+  /** The holder of conversation `c`'s other name, up to its message `c.id`, let it go: if the open
+      conversation shows any of their messages (a send from a stale page may have mixed a next
+      holder's in), it shows as let go. */
   function letGoOf(c) {
-    const k = pairOf(c);
-    for (const m of [drafts, failed]) if (m.has(k) && m.get(k).upto <= c.id) m.delete(k);
-    const n = newestShown();
-    if (open && open.linked && pairOf(open) === k && n > 0 && n <= c.id) closeOpen();
+    if (open && open.linked && pairOf(open) === pairOf(c) && shownIds().some((id) => id <= c.id)) closeOpen();
   }
   /** The open conversation's holder let the name go: it shows so, its box emptied (it can't be
       sent, and the next holder must never get it), focus out of what is hidden. */
@@ -279,13 +275,11 @@ export function mount(doc = document, env = {}) {
     const convFocus = inList("#ib-convlist") ? had.dataset && had.dataset.key : null;
     const convId = convFocus ? had.dataset.id : null;
     const convLinked = convFocus ? had.dataset.linked : null;
-    for (const c of data.conversations) {
-      const g = `${pairOf(c)}#${c.id}`;
-      if (c.linked) { goneSeen.delete(g); continue; }
-      if (goneSeen.has(g)) continue;
-      goneSeen.add(g);
-      letGoOf(c);
-    }
+    // what the list shows now, not what it once showed: a profile hidden and shown again is
+    // linked again, and may be written on past the id it was hidden at
+    const gone = data.conversations.filter((c) => !c.linked);
+    goneShown = new Set(gone.map((c) => `${pairOf(c)}#${c.id}`));
+    for (const c of gone) letGoOf(c);
     const noteFocus = inList("#ib-notelist") ? had.getAttribute && had.getAttribute("href") : null;
     const lines = (list, cls) => Array.from($(list).querySelectorAll(cls));
     const place = convFocus ? lines("#ib-convlist", ".ib-conv").indexOf(had)
@@ -389,9 +383,16 @@ export function mount(doc = document, env = {}) {
       keepDraft();
       open = { with: t.with, as: t.as, linked: t.linked, oldest: null };
       const k = pairOf(open);
-      // a conversation that takes no messages has no box, and never the pair's draft or failure
-      // (they are a later holder's, if anyone's)
-      $("#ib-text").value = t.linked ? textOf(drafts, k) : "";
+      const ids = (t.messages || []).map((m) => m.id);
+      // shows a holder the list already shows let go (the answer was older than the list)
+      // (Math.min of no ids is Infinity: no holder let go after it)
+      const late = t.linked && goneSince(k, Math.min(...ids)) > 0;
+      // The pair's draft and failure are this conversation's only if it still shows the message
+      // they were written against (or, written with none, it still has none): the list may not
+      // show yet that the name changed hands. A conversation that takes no messages has no box,
+      // and never takes them.
+      const mine = (e) => !!e && t.linked && !late && (e.upto === 0 || ids.includes(e.upto));
+      $("#ib-text").value = mine(drafts.get(k)) ? drafts.get(k).text : "";
       list.replaceChildren(...items);
       $("#ib-to").hidden = true;
       $("#ib-with").replaceChildren(bdi(t.with));
@@ -407,12 +408,11 @@ export function mount(doc = document, env = {}) {
       gone.replaceChildren(bdi(t.with), " takes no new messages: the name was let go, or the profile is hidden. The conversation stays here.");
       $("#ib-empty").hidden = items.length > 0;
       $("#ib-empty").replaceChildren("No messages with ", bdi(t.with), " yet. Say hello.");
-      say(t.linked ? textOf(failed, k) : "");
-      if (t.linked) failed.delete(k);
+      const fail = failed.get(k);
+      say(mine(fail) ? fail.text : "");
+      if (mine(fail)) failed.delete(k);
       if (t.linked) $("#ib-text").focus(); else $("#ib-with").focus();
-      // a holder the list already shows let go (the answer was older than the list)
-      const n = newestShown();
-      if (t.linked && n > 0 && goneSince(k, n)) closeOpen();
+      if (late) closeOpen();
     }
     if (t.messages && t.messages.length) open.oldest = t.messages[0].id;
     $("#ib-older").hidden = !t.more;
@@ -443,12 +443,8 @@ export function mount(doc = document, env = {}) {
     pending = null;
     $("#ib-send").disabled = false;
     if (r.status === 401) return signedOut();
-    // the holder let the name go while it went: nothing of it is kept for whoever holds it next
-    if (went.upto > 0 && goneSince(k, went.upto)) {
-      if (!r.ok || !r.data || !r.data.sent) live(`Not sent to ${to.with}. ${messageFor(r)}`);
-      void refresh();
-      return;
-    }
+    // A holder let go while it went: their open conversation is closed (not `here`), and what is
+    // kept for it notes their message (`upto`), so it never opens for a next holder.
     const here = sameConv(open, to);
     // what the conversation's box holds now: on the page, or kept while another is open
     const box = () => (here ? $("#ib-text").value : textOf(drafts, k));
