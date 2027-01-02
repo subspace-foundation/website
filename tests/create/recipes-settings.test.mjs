@@ -175,18 +175,19 @@ after(() => undoDoc());
 Object.defineProperty(El.prototype, "style", { configurable: true, get() { return (this._style ??= {}); } });
 
 /** The recipe's panel on DESIGN, its look rows in `look` (the author's first), as the editor page gives them. */
-// `on` carries an earlier panel's editor, look and dropped rows: a second run on the same pack.
+// `on` carries an earlier panel's editor, look and dropped rows (a second run on the same pack), or its `design`.
 function panel(look = [], on = {}) {
   undoDoc();
   const { el: make, body, $ } = page(["e-recipe"]);
   undoDoc = installDocument(body);
-  const ed = on.ed ?? new Editor(structuredClone(DESIGN));
+  const ed = on.ed ?? new Editor(structuredClone(on.design ?? DESIGN));
+  const log = { done: null };
   const rows = on.rows ?? { now: structuredClone(look) };
   const droppedRows = on.droppedRows ?? new Map();
   const p = createRecipePanel({
     el: make, host: $("e-recipe"), recipe: PLAYER_SETTINGS, ed: () => ed,
     putFiles() {}, dropFiles() {}, fonts: () => [], fileBytes: () => undefined, sounds: () => [], addSounds: async () => [],
-    canFire: () => false, fire() {}, restart() {}, tryDesign() {}, onDone() {},
+    canFire: () => false, fire() {}, restart() {}, tryDesign() {}, onDone: (made, parts) => { log.done = { made, parts }; },
     lookRows: () => ({ settings: rows.now, variants: null }),
     putSettings: (add) => {
       for (const r of structuredClone(add)) { const i = rows.now.findIndex((x) => x.key === r.key); if (i >= 0) rows.now[i] = r; else rows.now.push(r); }
@@ -198,7 +199,9 @@ function panel(look = [], on = {}) {
   const settle = async () => { await tick(); await p.settled(); await tick(); };
   const tickBox = async (label) => { const c = host.labelled(label); c.checked = true; await c.fire("change"); await settle(); };
   const keys = () => rows.now.map((r) => r.key);
-  return { p, ed, rows, droppedRows, host, settle, tickBox, keys };
+  const click = async (text) => { await host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text).click(); await settle(); };
+  const untick = async (label) => { const c = host.labelled(label); c.checked = false; await c.fire("change"); await settle(); };
+  return { p, ed, rows, droppedRows, host, settle, tickBox, untick, keys, log, click };
 }
 
 test("in the panel its rows go in with its answers, and the whole run is one undo step", async () => {
@@ -413,4 +416,56 @@ test("in the panel a design with no HUD part players can move says how to make o
   });
   await tick();
   assert.match($("e-recipe").textContent, /The design has no HUD part players can move yet\./);
+});
+
+test("Back to the editor closes it from any step, with nothing picked, and on a design with no parts", async () => {
+  const t = panel();
+  await t.settle();
+  assert.ok(t.host.all().some((x) => x.tagName === "BUTTON" && x.textContent === "Next" && x.disabled), "nothing picked: no Next");
+  await t.click("Back to the editor");
+  assert.deepEqual(t.log.done?.made, [], "closed, having made nothing");
+  assert.deepEqual(t.ed.design, DESIGN);
+  assert.deepEqual(t.keys(), []);
+  const none = panel([], { design: BLANK_DESIGN });
+  await none.settle();
+  assert.match(none.host.textContent, /no HUD part players can move yet/);
+  await none.click("Back to the editor");
+  assert.ok(none.log.done, "not a dead end");
+  // From a later step too, keeping what the answers made.
+  const some = panel();
+  await some.settle();
+  await some.tickBox("timer: Players can hide it");
+  await some.click("Next");
+  await some.click("Back to the editor");
+  assert.deepEqual(some.keys(), ["show_timer"]);
+  assert.match(some.log.done.made.map((m) => m.what).join("; "), /The setting show_timer/);
+});
+
+test("unticking the last box takes the last build back, so the design matches the boxes", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("timer: They can change the colour of its words");
+  await t.untick("timer: Players can hide it");
+  await t.untick("timer: They can change the colour of its words");
+  assert.deepEqual(t.ed.design, DESIGN, "nothing picked: nothing bound");
+  assert.deepEqual(t.keys(), [], "and no rows");
+  await t.click("Back to the editor");
+  assert.deepEqual(t.ed.design, DESIGN, "closing leaves it so");
+  assert.deepEqual(t.keys(), []);
+});
+
+test("reopened, it says which of a part's settings players have already", async () => {
+  const one = panel();
+  await one.settle();
+  await one.tickBox("timer: Players can hide it");
+  await one.tickBox("timer: They can change the colour of its words");
+  await one.click("Back to the editor");
+  const two = panel([], one);
+  await two.settle();
+  assert.match(two.host.textContent, /they can already: it's shown while the setting show_timer is on/);
+  assert.match(two.host.textContent, /they can already: its words' colours are the setting timer_colour/);
+  assert.doesNotMatch(two.host.textContent, /a Shown while of yours|no hex colour|has a hex colour of its own/);
+  assert.equal(two.host.labelled("timer: Players can hide it").disabled, true);
+  assert.equal(two.host.labelled("feed: Players can hide it").disabled, false, "the feed is still free");
 });

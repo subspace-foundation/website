@@ -223,6 +223,39 @@ test("the arena update's Update brings the design up in one step, and Not now ho
   assert.equal(arenaNoticeOf($), null, "put off for this page, with no storage to keep it");
 });
 
+test("the arena line is drawn once, not again on every change, and after design.lua reads again", async (t) => {
+  storageFor(t, undefined);
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  const d = { ...BLANK_DESIGN, runtime: "1.11.0", rules: [CHAINS_MY_KILLS],
+    elements: [{ id: "a", kind: "text", layer: "hud", x: 0, y: 0, text: "a" }, { id: "b", kind: "text", layer: "hud", x: 0, y: 20, text: "b" }] };
+  await open(ed, d);
+  const first = arenaNoticeOf($);
+  assert.ok(first);
+  // Selecting (the page draws again) leaves the offer as it was: the same line, not announced again.
+  // (Any edit of the design moves it to this runtime itself, so the offer goes then.)
+  rowOf($, "b").all().find((e) => e.className === "c2-lname").click();
+  assert.match(rowOf($, "b").className, /\bsel\b/, "b is selected");
+  rowOf($, "a").all().find((e) => e.className === "c2-lname").click();
+  assert.equal(arenaNoticeOf($), first);
+  arenaButton($, "Update").click();
+  assert.equal(arenaNoticeOf($), null);
+  $("e-undo").click();
+  assert.notEqual(arenaNoticeOf($), null, "offered again once undone");
+  // A design.lua that can't be read opens as files, with no line; fixing it draws the line at once.
+  const text = writeDesign(d);
+  const broken = text.replace("runtime = '1.11.0',", "runtime = '1.11' .. '.0',");
+  assert.notEqual(broken, text);
+  const all = [{ path: DESIGN_PATH, data: new TextEncoder().encode(broken) }];
+  await ed.open({ report: { meta: { name: "T", version: "0.1.0", api_version: 2, pack_id: "t2" }, files: all }, files: all, packId: "t2" });
+  assert.equal(arenaNoticeOf($), null);
+  for (let i = 0; i < 10; i++) await tick(); // the files view draws design.lua
+  const area = $("f-show").labelled("design.lua text");
+  await area.type(text);
+  await $("f-show").all().find((x) => x.textContent === "Open the design" && x.tagName === "BUTTON").fire("click");
+  assert.match(arenaNoticeOf($)?.textContent ?? "", /runs on runtime 1\.11\.0/, "drawn as the design opens");
+});
+
 test("every id in the editor's page is its own: the page finds each element by it", () => {
   const tpl = readFileSync(new URL("../../templates/create2.html", import.meta.url), "utf8");
   const ids = [...tpl.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);

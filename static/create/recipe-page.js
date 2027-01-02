@@ -350,7 +350,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     };
     const g = ++gen;
     busy = busy.then(async () => {
-      if (g !== gen || Object.keys(problems()).length) return;
+      // A recipe's answers that ask for nothing (recipe.none) build nothing in place of the last build.
+      if (g !== gen || (Object.keys(problems()).length && !recipe.none?.(answers, ed().design, ours()))) return;
       const before = ours();
       const owner = cur; // the build `before` comes from: the author's, if it was changed by hand
       const from = ed().snapshot();
@@ -1156,9 +1157,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         return el("label", { class: "c2-rinline" }, c, el("span", { textContent: text }), why ? el("span", { class: "muted", textContent: why }) : null);
       };
       return list.map((p) => field(p.id, el("div", {},
-        pick(p, "hide", "Players can hide it", p.canHide ? null : "it has a Shown while of yours"),
+        pick(p, "hide", "Players can hide it", p.canHide ? null
+          : p.shownBy ? `they can already: it's shown while the setting ${p.shownBy} is on` : "it has a Shown while of yours"),
         pick(p, "colour", p.colours.length > 1 ? `They can change the colours of its words (${p.colours.length} colours, a setting each)` : "They can change the colour of its words",
-          p.colours.length ? null : "none of its words has a hex colour of its own"))));
+          p.colours.length ? null
+            : p.colourKeys.length ? `they can already: its words' colours are the ${p.colourKeys.length === 1 ? "setting" : "settings"} ${p.colourKeys.join(", ")}`
+            : "none of its words has a hex colour of its own"))));
     },
     names: () => {
       const look = lookRows();
@@ -1270,6 +1274,18 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     keepFocus(renderSteps);
   }
 
+  // Back to the editor from any step: what the answers have made so far stays (none, if nothing's picked).
+  function closeBtn() {
+    return el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Back to the editor", onclick: async () => {
+      await idle();
+      if (!alive()) return;
+      const shown = kept ?? parts;
+      stopSync();
+      keepRows();
+      onDone(madeNow(shown), shown);
+    } });
+  }
+
   function renderSteps() {
     const list = steps();
     at = Math.min(at, list.length - 1);
@@ -1313,7 +1329,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("p", { class: "c2-note", textContent: step.help }),
       el("div", { class: "c2-rbody", role: "group", "aria-labelledby": "r-step-title" }, ...body.filter(Boolean)),
       msg,
-      el("p", { class: "c2-rnav" }, back, nextBtn),
+      el("p", { class: "c2-rnav" }, back, nextBtn, closeBtn()),
       ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRules
         ? (splitSaid = splitNote())
         : `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),

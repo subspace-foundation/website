@@ -361,7 +361,6 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     // The look first: the editor's first render checks values bound to it against this pack's look.
     lookView.open();
     openDesignIn(opened.design, opened.scripts);
-    showArenaUpdate();
     if (startTab && !session.broken) tab = startTab;
     bitmaps.clear();
     for (const img of imagesIn(session.files)) loadBitmap(img.path);
@@ -395,6 +394,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     makeEditor(design, scripts);
     skinsReady = skinsView.open();
     nfxView.open();
+    arenaShown = null;
+    showArenaUpdate();
   }
 
   // The editor for a design and the pack's own scripts, drawing the page on every change.
@@ -415,13 +416,19 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (arenaPutOff.has(session.packId)) return true;
     try { return storage?.getItem(arenaDismissKey(session.packId)) === "1"; } catch { return false; }
   }
+  // What the arena line shows now: drawn again only when that changes, so a screen reader hears it once.
+  let arenaShown = null;
   function showArenaUpdate() {
     const update = session && ed && !session.broken && !arenaDismissed() ? arenaUpdate(ed.design, ed.scripts) : null;
+    const key = JSON.stringify([session?.packId ?? null, update]);
+    if (key === arenaShown) return;
+    arenaShown = key;
     const notice = arenaNotice(el, update, {
       onUpdate: () => applyArenaUpdate(ed),
       onDismiss: () => {
         arenaPutOff.add(session.packId);
         try { storage?.setItem(arenaDismissKey(session.packId), "1"); } catch { /* storage blocked: gone until the page closes */ }
+        arenaShown = JSON.stringify([session.packId, null]);
         $("e-arena-update").replaceChildren();
       },
     });
@@ -1609,7 +1616,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     packFiles: () => filesNow(),
     // The Player settings recipe, on the design: it writes its settings here. Not while another
     // recipe's steps are open (its panel would go on following the design unseen).
-    playerSettingsBusy: () => (recipe ? "Finish the recipe open beside the stage first: Back to the editor ends it." : null),
+    playerSettingsBusy: () => (recipe ? "Close the recipe open beside the stage first: its Back to the editor button ends it." : null),
     onPlayerSettings: () => {
       if (recipe) return;
       recipe = startRecipe(PLAYER_SETTINGS);

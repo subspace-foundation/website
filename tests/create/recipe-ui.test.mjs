@@ -2602,3 +2602,21 @@ test("Multi Kill's Try it without the live client says how to turn it on", async
   assert.match(t.host.textContent, /Turn on the live client to try it here/);
   assert.equal(t.button("2 in a row"), null);
 });
+
+test("every recipe can be left from any step: Back to the editor keeps what the answers made", async () => {
+  for (const recipe of [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL]) {
+    const t = panel({ recipe });
+    await t.settle();
+    const made = structuredClone(t.ed.design);
+    assert.ok(t.button("Back to the editor"), `${recipe.id}: on the first step`);
+    if (t.button("Next") && !t.button("Next").disabled) {
+      await t.button("Next").click();
+      await t.settle();
+      assert.ok(t.button("Back to the editor"), `${recipe.id}: on the second step`);
+    }
+    await t.button("Back to the editor").click();
+    await t.settle();
+    assert.ok(t.log.done, `${recipe.id}: closed`);
+    assert.deepEqual(t.ed.design, made, `${recipe.id}: what it made stays`);
+  }
+});
