@@ -401,11 +401,11 @@ const PACKS = {
     plan: [[0.5, "k"], [1, "k"], [1.5, "k"], [2, "k"], [2.5, "k"], [5, "k"], [5.5, "k"], [5.8, "d"], [6.2, "k"]],
   },
   // Up to TRIPLE, within 3 s, the banner 3 s: DOUBLE at 1 s, an arena change at 1.5 s hides it, and
-  // a kill in the new arena at 2.5 s still counts on (TRIPLE), as the recipe's help says.
+  // the count starts again there: the kill at 2.5 s is the first (no banner), 3 s the second (DOUBLE).
   "multi-arena": {
     recipe: MULTI_KILL,
     answers: { ...MULTI_KILL.start(BLANK_DESIGN), top: 3, within: 3, seconds: 3, burst: "none", sounds: { kill: { kind: "none" } } },
-    plan: [[0.5, "k"], [1, "k"], [1.5, "a"], [2.5, "k"]],
+    plan: [[0.5, "k"], [1, "k"], [1.5, "a"], [2.5, "k"], [3, "k"]],
   },
 };
 

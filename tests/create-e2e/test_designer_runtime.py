@@ -184,6 +184,14 @@ class DesignerRuntime(unittest.TestCase):
         # all are empty whatever order they're filled in; {chain} is the count that showed it.
         self.assertTrue(any('"[|B|2]"' in h for h in hud), text)
 
+    def test_entering_an_arena_ends_my_kill_chains_but_not_my_deaths(self):
+        text = self.run_pack("arena_chains", "--duration", "1")
+        sounds = re.findall(r"plays sounds/(\w+)\.wav", text)
+        # Two deaths, then kills 1 and 2 in a row; entering an arena ends the kill chain, so the
+        # kill just after counts 1 (c1, not c3). My deaths in a row go on: the third is d3.
+        self.assertEqual(sounds, ["d1", "d2", "c1", "c2", "c1", "d3"], text)
+        self.assertIn("arena change", text)
+
     def effect_frames(self, text):
         """Each frame's texts as the effects pack prints them: a line each, then the frame's count."""
         frames, cur = [], []

@@ -1000,7 +1000,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
             set("top", v, { redraw: true });
           }),
         `${String(answers.titles[top] ?? "").trim() || `${top} in a row`} also shows for every count above ${top}.`),
-        el("p", { class: "c2-note", textContent: "Entering another arena hides the banner. A kill there within the seconds still counts on from the last arena's." }),
+        el("p", { class: "c2-note", textContent: "Entering another arena hides the banner and starts the count again." }),
       ];
     },
     words: () => {

@@ -20,9 +20,9 @@ const feed = (fields = {}) => ({ id: "kills", kind: "feed", anchor: "top-right",
 const showOn = (when, target, vars) => ({ id: `r-${when}`, when, actions: [{ act: "show", target, ...(vars ? { vars } : {}) }] });
 
 test("the runtime and the page agree on their version, and on the kill's tokens", () => {
-  assert.equal(RUNTIME_VERSION, "1.11.0");
-  assert.match(runtime, /local M = \{ version = '1\.11\.0' \}/);
-  assert.match(runtime, /^-- Foundation pack designer runtime 1\.11\.0\./);
+  assert.equal(RUNTIME_VERSION, "1.11.1");
+  assert.match(runtime, /local M = \{ version = '1\.11\.1' \}/);
+  assert.match(runtime, /^-- Foundation pack designer runtime 1\.11\.1\./);
   // Every token the page offers is one the runtime reads and keeps from the kill, and no more:
   // the players' fields from EVENT_PLAYER and eventOf's copy, the rest from lookup's own names.
   const players = EVENT_TOKENS.filter((t) => t.includes("."));

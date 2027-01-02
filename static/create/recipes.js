@@ -1731,8 +1731,8 @@ export const MULTI_KILL = {
         label: `shows ${title} at ${t} kills in a row${last ? " and up" : ""}`,
       };
     });
-    // A kill in the next arena can still count on (the runtime ends a chain only on a gap or my
-    // death), but the banner from the last arena goes as I enter it.
+    // Entering an arena starts the count again (runtime 1.11.1), and the banner from the last
+    // arena goes at once, not at the end of its seconds.
     want.push({ when: "arena_enter", actions: [{ act: "hide", target: gid }], label: "hides the banner when I enter an arena" });
     const ids = ruleIds(design, want.length, before?.rules || []);
     const rules = want.map(({ label, ...r }, i) => {

@@ -43,7 +43,7 @@ test("a group the player moves, put in a group, hands its panel to the new group
 });
 
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.11.0");
+  assert.equal(RUNTIME_VERSION, "1.11.1");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });

@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.11.0. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.11.1. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -131,8 +131,12 @@
 -- (or a filled box) behind the label, following the ship; a recipe without one glows faintly in its
 -- first emitter's colour where only a glow is drawn. design.name_effect(pid) is the effect a player
 -- wears, or nil. A design with no name effects neither sends nor reads DATA.
+--
+-- 1.11.1: entering an arena ends my kill chains, as it resets my streak: the first `kill.mine`
+-- there counts 1 however soon it comes after my last kill in the arena I left. Other chains,
+-- such as my deaths in a row, go on across the change.
 
-local M = { version = '1.11.0' }
+local M = { version = '1.11.1' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -233,6 +237,12 @@ function M.load(name)
   local handlers = {}   -- moment -> { fn, ... } from design.on
   local chains = {}     -- 'moment|secs' -> { last, n }: that moment in a row, each within secs
   local lastChain = 0   -- the chain the last chain rule saw, for {chain} outside a shown element
+  -- My death or entering an arena ends my kill chains, like my streak: the next kill of mine counts 1.
+  local function endKillChains()
+    for k in pairs(chains) do
+      if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end
+    end
+  end
   local fire           -- fire(moment, ev), below; counters fire their end through it
   local nfxStep        -- the name effects' step (1.11.0), below; nil without name effects
   local rate = { burst = {}, sound = {}, music = {} }
@@ -640,10 +650,7 @@ function M.load(name)
       ev.ended_streak = stats.streak
       stats.deaths = stats.deaths + 1
       stats.streak = 0
-      -- My death ends my kill chains, like my streak: the next kill of mine counts 1.
-      for k in pairs(chains) do
-        if string.sub(k, 1, 10) == 'kill.mine|' then chains[k] = nil end
-      end
+      endKillChains()
     end
   end
 
@@ -1509,6 +1516,7 @@ function M.load(name)
   end
   function D.on_arena_enter(name)
     stats.kills, stats.deaths, stats.streak = 0, 0, 0
+    endKillChains()
     nfxReset()
     nfxHello()
     fire('arena_enter', { name = name })

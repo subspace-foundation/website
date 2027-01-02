@@ -2461,7 +2461,7 @@ test("Multi Kill is made at once: the banner, a rule a count up to DECA, the are
   assert.equal(t.title(), "1. Kills in a row");
   assert.match(t.host.textContent, /Only your own kills count\. A longer gap, or your death, starts the count again\./);
   assert.match(t.host.textContent, /DECA KILL also shows for every count above 10\./);
-  assert.match(t.host.textContent, /Entering another arena hides the banner\. A kill there within the seconds still counts on from the last arena's\./);
+  assert.match(t.host.textContent, /Entering another arena hides the banner and starts the count again\./);
   const titles = [];
   for (let i = 0; i < 5; i++) { await t.button("Next").click(); titles.push(t.title()); }
   assert.deepEqual(titles, ["2. What it says", "3. How it looks", "4. Where it starts", "5. Sound and burst", "6. Try it"]);
