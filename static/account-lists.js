@@ -10,6 +10,7 @@
 import { api } from "./account.js";
 import { zoneMessage, ZONES_PATH, routeHash, arenaPage } from "./zones.js";
 import { editorHref } from "./armory-files.js";
+import { isEditorMode } from "./gamemode-armory.js";
 
 /** How many Armory items and zones the account page shows; the rest are on My Armory and My zones. */
 export const ARMORY_SHOWN = 5;
@@ -52,7 +53,7 @@ export function armoryRow(it) {
   const kind = KIND_WORDS[it.kind] ? KIND_WORDS[it.kind][0] : "item";
   const sub = [kind[0].toUpperCase() + kind.slice(1), sizeWords(it.size)].filter(Boolean).join(" · ");
   if (it.kind === "map" && typeof it.id === "string") return { name: it.name, sub, href: editorHref(it.id), action: "Open in map editor" };
-  if (it.kind === "mode" && wizardHref(it)) return { name: it.name, sub, href: wizardHref(it), action: "Open in the wizard" };
+  if (it.kind === "mode" && wizardHref(it)) return { name: it.name, sub, href: wizardHref(it), action: isEditorMode(it) ? "Open in the game mode editor" : "Open in the wizard" };
   return { name: it.name, sub, href: ARMORY_PATH, action: "Open in My Armory" };
 }
 

@@ -35,6 +35,7 @@ import { defaultText } from "./zone-features.js";
 import { stopsShown, pathWalls, pathNearWalls, nearWords, openTiles, parseRect, rectWords, stagedNames, stagedWords, stopsWords, lastPointOf } from "./map-place.js";
 import { valueWords, placedValues, placedWords, placeExtras, lateStages, lateWords, needsPlacing, installArgs } from "./zone-owner-features.js";
 import { MODE_FORMAT, LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
+import { isEditorMode } from "./gamemode-armory.js";
 import { isLayoutField, layoutOptions, layoutForm, layoutName } from "./layout-picker.js";
 import { slotsFor, picksToKeep, pickLines } from "./gamemode-graphics.js";
 import { graphicsForm } from "./mode-graphics.js";
@@ -895,6 +896,12 @@ export function showModeWizard(box, ctx) {
     const r = await ctx.armory.load(id);
     const m = r && r.ok && r.data && r.data.mode && typeof r.data.mode === "object" ? r.data.mode : null;
     if (!m || !m.feature) { say(msg, armoryMessage(r || {})); return; }
+    // a game mode editor mode opens in the editor, where the page offers it (website#576)
+    if (isEditorMode(m)) {
+      if (typeof ctx.makeOwn === "function") { say(msg, ""); ctx.makeOwn(id, r.data); return; } // read once: the editor takes it
+      say(msg, `${m.name} was made in the game mode editor, which ${arena} doesn't offer: the zone doesn't let owners write the settings it sets.`);
+      return;
+    }
     const e = entryOf(m.feature.id);
     if (state.how !== "page") state.how = "steps";
     state.forms = [];

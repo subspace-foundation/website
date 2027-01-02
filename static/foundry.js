@@ -39,6 +39,7 @@ import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
 import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
 import { kindOf, SHEETS, hasCard } from "./sheet-preview.js";
+import { isEditorMode, editorWords } from "./gamemode-armory.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
 
 export const FOUNDRY_PATH = "/foundry/";
@@ -236,7 +237,8 @@ export function itemOf(hash) {
 export function sharedWords(item, entry) {
   const f = item.feature || {};
   const what = entry && entry.name ? `${entry.name} ${f.version || ""}`.trim() : `${f.id || ""} ${f.version || ""}`.trim();
-  return [`Made by ${item.made_by}`, what && `for ${what}`, item.shared_at ? `shared ${dateWords(item.shared_at)}` : ""].filter(Boolean).join(" · ");
+  const made = isEditorMode(item) ? "made in the game mode editor" : what && `for ${what}`;
+  return [`Made by ${item.made_by}`, made, item.shared_at ? `shared ${dateWords(item.shared_at)}` : ""].filter(Boolean).join(" · ");
 }
 
 /** A kept value in words, for a feature the site doesn't know. */
@@ -250,7 +252,12 @@ function rawWords(v) {
     feature's entry from features.json (`entry`), as the wizard's Review says them; without it,
     each setting as it is kept. */
 export function settingsWords(mode, entry) {
-  const placed = mode.placed && mode.placed.settings && Object.keys(mode.placed.settings).length
+  // a game mode editor mode, in the editor's words (website#576)
+  if (isEditorMode(mode)) {
+    const w = editorWords(mode.settings);
+    return { lead: w.summary, parts: w.ships.length ? [{ title: "Ships", lines: w.ships }] : [], placed: "" };
+  }
+  const placed =mode.placed && mode.placed.settings && Object.keys(mode.placed.settings).length
     ? "Its map settings were placed on its maker's arena map. On an arena with another map, the wizard asks for those places again."
     : "";
   const of = entry ? ownerFields(entry, entry.version) : null;
@@ -545,7 +552,7 @@ export function mount(doc = document, env = {}) {
         zone, else See My Armory. */
     const keptParts = () => {
       if (zone) {
-        const add = el("a", "btn btn-primary btn-sm", "Add to an arena");
+        const add = el("a", "btn btn-primary btn-sm", isEditorMode(item) ? "Open in the game mode editor" : "Add to an arena");
         add.href = modeHref(zone.zone_id, { id: item.kept, feature: item.feature });
         return [add];
       }

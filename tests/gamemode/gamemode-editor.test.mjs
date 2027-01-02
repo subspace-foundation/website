@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { page, tick } from "../zones/dom.mjs";
 import * as E from "../../static/gamemode-editor.js";
 import { intended } from "../../static/gamemode-locks.js";
+import * as A from "../../static/gamemode-armory.js";
 
 function store(initial = null, { refuse = false } = {}) {
   const m = new Map(initial ? [[E.STORE_KEY, JSON.stringify(initial)]] : []);
@@ -425,4 +426,241 @@ test("kept entries the editor can't open are written back as they were, not drop
   const over = E.readModes({ getItem: () => JSON.stringify(many) });
   assert.equal(over.modes.length, E.MAX_MODES);
   assert.deepEqual(over.other.map((m) => m.id), [`m${E.MAX_MODES}`, `m${E.MAX_MODES + 1}`], "past the limit: kept, not opened");
+});
+
+// ---- the account's Armory (website#576) --------------------------------------------------------
+
+/** An Armory as zone-owner-features.js's armoryCtx gives the editor: items by id, the calls made. */
+function armoryOf({ names = ["Nova"], items = [], fail = {} } = {}) {
+  const held = new Map(items.map((x) => [x.id, x]));
+  const calls = [];
+  let n = 0;
+  const item = (id, mode) => ({ id, kind: "mode", name: mode.name, made_by: mode.made_by, feature: mode.feature, mode });
+  const answer = (op, fn) => (fail[op] ? fail[op] : fn());
+  return {
+    calls, held,
+    names: async () => names,
+    list: async () => { calls.push(["list"]); return { ok: true, data: { items: [...held.values()].map(({ mode, ...x }) => x) } }; },
+    load: async (id) => { calls.push(["load", id]); return held.has(id) ? { ok: true, data: held.get(id) } : { ok: false, status: 404, error: { code: "no_such_item" } }; },
+    save: async (mode) => { calls.push(["save", mode]); return answer("save", () => { const x = item(`a${++n}`, mode); held.set(x.id, x); return { ok: true, status: 201, data: x }; }); },
+    replace: async (id, mode) => {
+      calls.push(["replace", id, mode]);
+      if (!held.has(id)) return { ok: false, status: 404, error: { code: "no_such_item" } };
+      return answer("replace", () => { const x = item(id, mode); held.set(id, x); return { ok: true, data: x }; });
+    },
+    share: async (id) => { calls.push(["share", id]); return answer("share", () => ({ ok: true, data: { fid: "f1" } })); },
+  };
+}
+const hint = (box) => box.querySelector(".gm-top").querySelector(".hint").textContent;
+
+test("Save to my Armory keeps the open mode there as a classic.custom mode, and saves it again in place", async () => {
+  const armory = armoryOf();
+  const { box, storage, ed } = mount({ extra: { armory } });
+  await ed.ready;
+  await makeCtf(box);
+  assert.equal(hint(box), "Kept in this browser.");
+  const moved = box.querySelector(".gm-move");
+  if (moved) await moved.button("Not now").click();
+  await box.button("Save to my Armory").click();
+  await tick();
+  const [op, mode] = armory.calls.find((c) => c[0] === "save");
+  assert.equal(op, "save");
+  assert.equal(mode.name, "My CTF");
+  assert.equal(mode.made_by, "Nova");
+  assert.deepEqual(mode.feature, { id: "classic.custom", version: "1.0.0" });
+  assert.equal(mode.settings["game.objective"], "ctf");
+  assert.match(box.querySelector(".gm-msg").textContent, /Saved My CTF to your Armory/);
+  assert.equal(hint(box), "Kept in this browser and your Armory.");
+  assert.equal(JSON.parse(storage.map.get(E.STORE_KEY))[0].armory, "a1", "the browser's copy remembers its item");
+  assert.equal(box.ownerDocument.activeElement.textContent, "Save to my Armory", "focus on the rebuilt button");
+  // an edit: the top says so, and saving again replaces the same item
+  await box.button("Rename").click();
+  box.querySelector(".gm-name").value = "Flags at dusk";
+  await box.button("Rename").click();
+  assert.equal(hint(box), "Kept in this browser. Changed since saved to your Armory.");
+  await box.button("Save to my Armory").click();
+  await tick();
+  const again = armory.calls.filter((c) => c[0] === "replace");
+  assert.equal(again.length, 1);
+  assert.equal(again[0][1], "a1");
+  assert.equal(again[0][2].name, "Flags at dusk");
+  assert.equal(armory.calls.filter((c) => c[0] === "save").length, 1, "no second item");
+  assert.equal(hint(box), "Kept in this browser and your Armory.");
+  // an answer changed in a panel says so too
+  await box.byText("Rabbit").parent.click();
+  assert.equal(ed.modes()[0].data.game.objective, "rabbit");
+  assert.equal(hint(box), "Kept in this browser. Changed since saved to your Armory.");
+});
+
+test("the Armory's editor modes are offered in the list; opening one keeps a linked copy in this browser", async () => {
+  const d = E.newData("rabbit", "expert");
+  d.ships.tweaks["Warbird:MaximumSpeed"] = "4000";
+  const kept = { id: "k1", kind: "mode", name: "Bunny hop", made_by: "Ace", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Bunny hop", d, "Ace") };
+  const bundle = { id: "k2", kind: "mode", name: "A bundle's", made_by: "Nova", feature: { id: "foundation.ctf", version: "1.0.0" }, mode: {} };
+  const armory = armoryOf({ items: [kept, bundle] });
+  const { box, storage, ed } = mount({ extra: { armory } });
+  await ed.ready;
+  const pick = box.querySelector(".gm-pick");
+  const og = pick.querySelector("optgroup");
+  assert.equal(og.getAttribute("label"), "In your Armory");
+  assert.deepEqual(og.children.map((o) => o.textContent), ["Bunny hop"], "only the editor's modes");
+  pick.value = "armory:k1";
+  await pick.fire("change");
+  await tick();
+  assert.deepEqual(armory.calls.at(-1), ["load", "k1"]);
+  assert.equal(ed.modes()[0].name, "Bunny hop");
+  assert.deepEqual(ed.modes()[0].data, d, "the answers it was saved with");
+  assert.equal(hint(box), "Kept in this browser and your Armory.");
+  const copy = JSON.parse(storage.map.get(E.STORE_KEY))[0];
+  assert.equal(copy.armory, "k1");
+  assert.equal(copy.maker, "Ace");
+  assert.equal(box.querySelector(".gm-pick").querySelector("optgroup"), null, "no longer offered twice");
+  // saving it again keeps the kept copy's maker, as the service allows
+  await box.button("Save to my Armory").click();
+  await tick();
+  assert.equal(armory.calls.at(-1)[0], "replace");
+  assert.equal(armory.calls.at(-1)[2].made_by, "Ace");
+});
+
+test("an Armory link opens its mode in the editor; a deleted item is saved anew; a bundle's mode is refused", async () => {
+  const kept = { id: "k1", kind: "mode", name: "Linked", made_by: "Nova", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Linked", E.newData("turf", "expert"), "Nova") };
+  const armory = armoryOf({ items: [kept] });
+  const { box, ed } = mount({ extra: { armory, openArmory: "k1" } });
+  await ed.ready;
+  assert.equal(ed.modes()[0].name, "Linked");
+  assert.equal(box.querySelector(".gm-pick").value, ed.modes()[0].id);
+  assert.match(box.querySelector(".gm-msg").textContent, /Opened Linked from your Armory/);
+  // deleted from the Armory since: Save keeps it there again, as a new item
+  armory.held.delete("k1");
+  await box.button("Save to my Armory").click();
+  await tick();
+  assert.deepEqual(armory.calls.slice(-2).map((c) => c[0]), ["replace", "save"]);
+  assert.equal(ed.modes()[0].armory, "a1");
+  // a bundle's mode is the wizard's
+  const other = armoryOf({ items: [{ id: "b1", kind: "mode", name: "Bundle", made_by: "Nova", feature: { id: "foundation.ctf", version: "1.0.0" }, mode: { name: "Bundle", feature: { id: "foundation.ctf", version: "1.0.0" } } }] });
+  const m2 = mount({ extra: { armory: other, openArmory: "b1" } });
+  await m2.ed.ready;
+  assert.equal(m2.ed.modes().length, 0);
+  assert.match(m2.box.querySelector(".gm-msg").textContent, /Bundle is set up in the game mode wizard, not the editor/);
+  // signed out: nothing to open, and no Armory buttons
+  const out = mount({ extra: { armory: { ...armoryOf(), names: async () => null }, openArmory: "k1" } });
+  await out.ed.ready;
+  assert.match(out.box.querySelector(".gm-msg").textContent, /Sign in to open game modes from your Armory/);
+  await makeCtf(out.box);
+  assert.equal(out.box.button("Save to my Armory"), null);
+});
+
+test("the browser's modes are offered for moving to the Armory once", async () => {
+  const one = { id: "m1", name: "First", data: E.newData("ctf", "expert") };
+  const two = { id: "m2", name: "Second", data: E.newData("turf", "expert") };
+  const storage = store([one, two]);
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage, extra: { armory } });
+  await ed.ready;
+  const offer = box.querySelector(".gm-move");
+  assert.match(offer.textContent, /Save the 2 game modes this browser keeps to your Armory, so they're on your account\?/);
+  await offer.button("Save to my Armory").click();
+  await tick(); await tick();
+  assert.deepEqual(armory.calls.filter((c) => c[0] === "save").map((c) => c[1].name), ["First", "Second"]);
+  assert.match(box.querySelector(".gm-msg").textContent, /Saved all 2 game modes to your Armory/);
+  assert.equal(box.querySelector(".gm-move"), null);
+  assert.deepEqual(ed.modes().map((m) => m.armory), ["a1", "a2"]);
+  assert.equal(storage.map.get(E.MOVED_KEY), "1");
+  // once: a new browser mode later isn't offered again, nor after Not now
+  const again = mount({ storage, extra: { armory: armoryOf() } });
+  await again.ed.ready;
+  assert.equal(again.box.querySelector(".gm-move"), null);
+  const fresh = store([one]);
+  const later = mount({ storage: fresh, extra: { armory: armoryOf() } });
+  await later.ed.ready;
+  await later.box.querySelector(".gm-move").button("Not now").click();
+  assert.equal(later.box.querySelector(".gm-move"), null);
+  assert.equal(fresh.map.get(E.MOVED_KEY), "1");
+  // a move that stops partway says how far it got
+  const full = armoryOf({ fail: {} });
+  let left = 1;
+  const save = full.save;
+  full.save = async (mode) => (left-- > 0 ? save(mode) : { ok: false, status: 409, error: { code: "armory_full" } });
+  const part = mount({ storage: store([one, two]), extra: { armory: full } });
+  await part.ed.ready;
+  await part.box.querySelector(".gm-move").button("Save to my Armory").click();
+  await tick(); await tick();
+  assert.match(part.box.querySelector(".gm-msg").textContent, /^Saved 1 of 2 game modes to your Armory; Second isn't saved to your Armory\. .*Save the others one by one\.$/);
+});
+
+test("Share to the Foundry saves a changed mode first, then shares it", async () => {
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage: store(null), extra: { armory } });
+  await ed.ready;
+  await makeCtf(box);
+  assert.equal(box.button("Share to the Foundry"), null, "only once it is in the Armory");
+  await box.button("Save to my Armory").click();
+  await tick();
+  await box.button("Rename").click();
+  box.querySelector(".gm-name").value = "Shared one";
+  await box.button("Rename").click();
+  await box.button("Share to the Foundry").click();
+  await tick(); await tick();
+  assert.deepEqual(armory.calls.slice(-2).map((c) => c[0]), ["replace", "share"]);
+  assert.equal(armory.calls.at(-1)[1], "a1");
+  assert.match(box.querySelector(".gm-msg").textContent, /^Shared Shared one in the Foundry\./);
+  assert.equal(box.ownerDocument.activeElement.textContent, "Share to the Foundry");
+  // a refused share says so
+  armory.share = async () => ({ ok: false, status: 429, error: { code: "rate_limited" } });
+  await box.button("Share to the Foundry").click();
+  await tick();
+  assert.match(box.querySelector(".gm-msg").textContent, /^Shared one isn't shared\./);
+});
+
+test("a mode past the Armory's limits isn't saved, and stays in this browser", async () => {
+  const big = E.newData("blank", "expert");
+  for (let i = 0; i < 201; i++) big.ships.tweaks[`Warbird:Setting${i}`] = String(i);
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage: store([{ id: "m1", name: "Huge", data: big }]), extra: { armory } });
+  await ed.ready;
+  await box.querySelector(".gm-move").button("Not now").click();
+  await box.button("Save to my Armory").click();
+  await tick();
+  assert.equal(armory.calls.filter((c) => c[0] === "save").length, 0);
+  assert.match(box.querySelector(".gm-msg").textContent, /^Huge isn't saved to your Armory: it changes 201 things from a blank mode, and the Armory keeps at most 200\. It stays kept in this browser\.$/);
+});
+
+test("deleting a mode kept in the Armory deletes this browser's copy only, and says so", async () => {
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage: store([{ id: "m1", name: "Kept", data: E.newData("ctf", "expert"), armory: "a9", saved: "x" }]), extra: { armory } });
+  await ed.ready;
+  await box.button("Delete").click();
+  assert.match(box.textContent, /Delete Kept from this browser\? It stays in your Armory, to open again\./);
+  await box.button("Delete").click();
+  assert.match(box.querySelector(".gm-msg").textContent, /Deleted Kept from this browser; it is still in your Armory\./);
+  assert.equal(ed.modes().length, 0);
+});
+
+test("an Armory link to a mode this browser has: its copy takes the Armory's answers, unless it has changes of its own", async () => {
+  const old = E.newData("ctf", "expert");
+  const now = E.newData("ctf", "expert");
+  now.game.teams.count = 4;
+  const item = (name, data) => ({ id: "k1", kind: "mode", name, made_by: "Nova", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory(name, data, "Nova") });
+  // unchanged here since saved: the Armory's version, changed elsewhere, opens
+  const copy = { id: "m1", name: "Flags", data: old, armory: "k1", saved: E.signature("Flags", E.normalise(old)) };
+  const armory = armoryOf({ items: [item("Flags at four", now)] });
+  const { box, ed } = mount({ storage: store([copy]), extra: { armory, openArmory: "k1" } });
+  await ed.ready;
+  assert.equal(ed.modes().length, 1, "no second copy");
+  assert.equal(ed.modes()[0].name, "Flags at four");
+  assert.equal(ed.modes()[0].data.game.teams.count, 4);
+  assert.equal(hint(box), "Kept in this browser and your Armory.");
+  // the item the page already read is used, not read again
+  const given = armoryOf({ items: [item("Flags at four", now)] });
+  const once = mount({ storage: store([copy]), extra: { armory: given, openArmory: "k1", openItem: item("Flags at four", now) } });
+  await once.ed.ready;
+  assert.equal(given.calls.filter((c) => c[0] === "load").length, 0);
+  assert.equal(once.ed.modes()[0].name, "Flags at four");
+  // changed here and not saved: this browser's copy stays, and the editor says so
+  const edited = { ...copy, name: "Flags (mine)" };
+  const mine = mount({ storage: store([edited]), extra: { armory: armoryOf({ items: [item("Flags at four", now)] }), openArmory: "k1" } });
+  await mine.ed.ready;
+  assert.equal(mine.ed.modes()[0].name, "Flags (mine)");
+  assert.equal(mine.ed.modes()[0].data.game.teams.count, 2);
+  assert.match(mine.box.querySelector(".gm-msg").textContent, /Flags \(mine\) has changes in this browser not saved to your Armory yet: Save to my Armory keeps them there\./);
 });
