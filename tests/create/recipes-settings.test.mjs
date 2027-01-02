@@ -496,10 +496,196 @@ test("opened with nothing picked it changes nothing, and with the look unreadabl
 test("reopened, a part the author shows by some other setting value says so plainly", async () => {
   const d = structuredClone(DESIGN);
   el(d, "timer").shown_if = { look: "mode", equals: false, default: true };
-  const t = panel([{ key: "mode", type: "bool", name: "Mode", default: true }], { design: d });
+  const t = panel([{ key: "mode", type: "bool", name: "Mode", default: true, player: true }], { design: d });
   await t.settle();
   assert.match(t.host.textContent, /they can already: it's shown by the setting mode/);
   assert.doesNotMatch(t.host.textContent, /mode is on/);
+});
+
+test("a setting the zone sets for everyone isn't one players can change: no “they can already”", async () => {
+  const d = structuredClone(DESIGN);
+  el(d, "timer").shown_if = { look: "show_timer", equals: true, default: true };
+  el(d, "timer-text").opts.color = { look: "timer_colour", default: "#FFD040" };
+  const zone = [{ key: "show_timer", type: "bool", name: "Show timer", default: true },
+    { key: "timer_colour", type: "color", name: "Timer colour", default: "#FFD040" }];
+  const t = panel(zone, { design: d });
+  await t.settle();
+  assert.doesNotMatch(t.host.textContent, /they can already/);
+  assert.match(t.host.textContent, /it's shown while the setting show_timer is on, which the zone sets for everyone/);
+  assert.match(t.host.textContent, /its words' colours are the setting timer_colour, which the zone sets for everyone/);
+  // A recipe run for everyone reads the same when reopened.
+  const one = panel();
+  await one.settle();
+  await one.tickBox("timer: Players can hide it");
+  await one.click("Next");
+  await one.click("Next");
+  await one.host.all().find((x) => x.tagName === "BUTTON" && x.textContent === "The zone, for everyone").click();
+  await one.settle();
+  await one.click("Back to the editor");
+  assert.equal(one.rows.now[0].player, undefined);
+  const two = panel([], one);
+  await two.settle();
+  assert.match(two.host.textContent, /it's shown while the setting show_timer is on, which the zone sets for everyone/);
+  assert.doesNotMatch(two.host.textContent, /they can already/);
+  // A key with no setting row, or one player row beside one zone row: neither claim.
+  const odd = structuredClone(DESIGN);
+  el(odd, "timer").shown_if = { look: "gone", equals: true, default: true };
+  el(odd, "feed-who").opts.color = { look: "mine", default: "#60E070" };
+  el(odd, "feed-also").opts.color = { look: "ours", default: "#60E070" };
+  el(odd, "feed-what").opts.color = { look: "ours", default: "#FF6060" };
+  const three = panel([{ key: "mine", type: "color", name: "Mine", default: "#60E070", player: true },
+    { key: "ours", type: "color", name: "Ours", default: "#60E070" }], { design: odd });
+  await three.settle();
+  assert.match(three.host.textContent, /it's shown while the setting gone is on(?!, which)/);
+  assert.match(three.host.textContent, /its words' colours are the settings mine, ours(?!, which)/);
+  assert.doesNotMatch(three.host.textContent, /they can already|the zone sets/);
+});
+
+test("Undo then Finish makes the bindings again", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  for (let i = 0; i < 3; i++) await t.click("Next");
+  t.ed.undo();
+  await t.settle();
+  assert.equal(el(t.ed.design, "timer").shown_if, undefined);
+  await t.click("Finish");
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "made again");
+  assert.deepEqual(t.keys(), ["show_timer"]);
+  assert.match(t.host.textContent, /timer, drawn only while show_timer is on/);
+});
+
+test("unticking the last box leaves the design as it was, runtime too, and no empty undo step", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  assert.notEqual(t.ed.design.runtime, "1.0.0", "a binding moves the runtime");
+  assert.equal(t.ed.past.length, 1);
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, old, "runtime and all");
+  assert.equal(t.ed.past.length, 0, "no empty step left");
+  assert.equal(t.ed.future.length, 0);
+  assert.deepEqual(t.keys(), []);
+  // Ticked again, it's made again, as one step.
+  await t.tickBox("timer: Players can hide it");
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true });
+  assert.deepEqual(t.keys(), ["show_timer"]);
+  assert.equal(t.ed.past.length, 1);
+});
+
+test("on an old design with no counters or rules, ticking then unticking leaves it exactly as it was", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  delete old.counters;
+  delete old.rules;
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  assert.notEqual(t.ed.design.runtime, "1.0.0");
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, old, "no empty lists left, runtime as it was");
+  assert.equal(t.ed.past.length, 0, "no do-nothing Undo step");
+  assert.equal(t.ed.future.length, 0);
+});
+
+test("an edit of the author's between tick and untick keeps its step, the bump with it, and Undo takes each back", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  const bumped = t.ed.design.runtime;
+  t.ed.change((d) => { d.name = "Renamed"; });
+  await t.settle();
+  await t.untick("timer: Players can hide it");
+  assert.equal(el(t.ed.design, "timer").shown_if, undefined, "the binding is taken back");
+  assert.equal(t.ed.design.name, "Renamed", "the author's edit stays");
+  assert.equal(t.ed.design.runtime, bumped, "the bump stays: the run was interrupted");
+  assert.equal(t.ed.past.length, 3, "tick, the author's edit, untick");
+  assert.deepEqual(t.keys(), []);
+  const bound = { look: "show_timer", equals: true, default: true };
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, bound, "the untick taken back");
+  assert.equal(t.ed.design.name, "Renamed");
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, bound);
+  assert.equal(t.ed.design.name, old.name, "the rename taken back");
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(t.ed.design, old, "the tick taken back");
+  assert.equal(t.ed.future.length, 3);
+});
+
+test("a binding deleted by hand, then unticked: the author's deletion stays, with its own step", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.change((d) => { d.name = "Renamed"; });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  t.ed.change((d) => { delete d.elements.find((e) => e.id === "timer").shown_if; });
+  await t.settle();
+  const mine = t.ed.snapshot();
+  assert.equal(t.ed.past.length, 3, "rename, tick, the hand deletion");
+  await t.untick("timer: Players can hide it");
+  assert.equal(t.ed.snapshot(), mine, "nothing left to take back: the design as the author left it");
+  assert.equal(t.ed.past.length, 3, "the author's step isn't dropped");
+  assert.deepEqual(t.keys(), []);
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "Undo takes back the hand deletion");
+});
+
+test("with undo history from before the run, ticking then unticking leaves the design as the run found it, with no empty step", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  const t = panel([], { design: old });
+  await t.settle();
+  t.ed.change((d) => { d.name = "Renamed"; });
+  const renamed = structuredClone(t.ed.design);
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  assert.equal(t.ed.past.length, 2);
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, renamed, "as the run found it, runtime included");
+  assert.equal(t.ed.past.length, 1, "only the rename");
+  assert.equal(t.ed.future.length, 0);
+});
+
+test("with a problem in the answers, it says Back to the editor keeps the last build that worked", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.click("Next");
+  const input = t.host.labelled("Name of the setting: Shows or hides timer");
+  input.value = "";
+  await input.fire("input");
+  await t.settle();
+  assert.match(t.host.textContent, /Back to the editor now keeps the last build that worked, without these answers\./);
+  await t.click("Back to the editor");
+  assert.equal(t.rows.now[0].name, "Show timer", "the last good build's name");
+  // Undo took the build back: there's nothing to keep, so no such note.
+  const undone = panel();
+  await undone.settle();
+  await undone.tickBox("timer: Players can hide it");
+  undone.ed.undo();
+  await undone.settle();
+  await undone.click("Next");
+  const gone = undone.host.labelled("Name of the setting: Shows or hides timer");
+  gone.value = "";
+  await gone.fire("input");
+  await undone.settle();
+  assert.match(undone.host.textContent, /Each name is/);
+  assert.doesNotMatch(undone.host.textContent, /Back to the editor now keeps/);
+  // Nothing picked yet: nothing built, so nothing to keep, and no such note.
+  const none = panel();
+  await none.settle();
+  assert.doesNotMatch(none.host.textContent, /Back to the editor now keeps/);
+  // Settings that can't be read from the start: a problem, but nothing was built to keep.
+  const unread = panel([], { rows: { now: null } });
+  await unread.settle();
+  await unread.tickBox("timer: Players can hide it");
+  assert.match(unread.host.textContent, /manifest\.toml's settings can't be read/);
+  assert.doesNotMatch(unread.host.textContent, /Back to the editor now keeps/);
 });
 
 test("reopened, ticking and unticking takes back only this run's build, not the last run's", async () => {
@@ -515,6 +701,8 @@ test("reopened, ticking and unticking takes back only this run's build, not the 
   assert.equal(el(two.ed.design, "feed").shown_if, undefined);
   assert.deepEqual(el(two.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "the last run's stays");
   assert.deepEqual(two.keys(), ["show_timer"]);
+  assert.equal(two.ed.past.length, 1, "only the last run's step: no empty one left");
+  assert.equal(two.ed.future.length, 0);
 });
 
 test("Back to the editor after Undo names what the design shows now", async () => {

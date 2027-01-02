@@ -190,10 +190,25 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   }
 
   /** Whether the design holds the last build whole, just as it was made, its files included. */
+  // A build that puts nothing in the design (answers that ask for nothing).
+  const isEmptyBuild = (b) => KINDS.every((k) => !b[k].length) && !b.files.length && !b.patch?.length && !b.settings?.length;
+  // Whether two editor snapshots differ at most in the design's runtime (and in an empty list a
+  // build adds where the design had none: the editor drops the key with its last entry).
+  function sameButRuntime(a, b) {
+    const strip = (s) => {
+      const o = JSON.parse(s);
+      delete o.design.runtime;
+      for (const k of ["elements", "counters", "rules"]) if (Array.isArray(o.design[k]) && !o.design[k].length) delete o.design[k];
+      return JSON.stringify(o);
+    };
+    return strip(a) === strip(b);
+  }
+
   function showsLastBuild() {
     const o = ours();
     return !!o && !o.changed && cur === parts
       && KINDS.every((k) => o[k].length === parts[k].length)
+      && (parts.patch ?? []).every((x) => patchHolds(ed().design, x))
       && parts.files.every((x) => sameBytes(fileBytes(x.path), x.data));
   }
 
@@ -382,6 +397,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         if (add.length) putSettings(add);
       }
       trying = false; // the change's save runs the design on the stage again
+      // Where this run's undo step starts: the state before its first answer (one it joins), or now.
+      const stepFrom = ed().lastMerge === undoKey && ed().past?.length ? ed().past.at(-1) : from;
       applying = true;
       try {
         ed().change((d) => {
@@ -389,6 +406,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
           for (const k of Object.keys(d)) delete d[k];
           Object.assign(d, next);
         }, { merge: undoKey });
+        // Answers taken back to nothing: the step's start as it was, runtime and all, and no empty step.
+        if (isEmptyBuild(p) && sameButRuntime(ed().snapshot(), stepFrom) && ed().past?.at(-1) === stepFrom) ed().dropStep();
       } finally { applying = false; }
       // A build changed by hand is the author's now, its ids with it. The split's undo step starts at
       // the editor's last past state: `from`, or where the step it joined starts (a file edited by
@@ -448,7 +467,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     // A later step can't be reached past a problem in this one; one in another step is shown too.
     const other = Object.entries(p).find(([k]) => k !== step.id);
     const problem = mine || (other ? `${steps().find((s) => s.id === other[0])?.title ?? "Another step"}: ${other[1]}` : "");
-    say(problem || note || stillNamed(), !!(problem || note));
+    // Leaving now keeps the last build that worked: the answers with a problem aren't in it.
+    // The last build, or the last build changed by hand since (its parts or files, as they are then).
+    const held = problem && cur && cur === parts && !isEmptyBuild(cur) && !recipe.none?.(answers, ed().design, ours(), lookRows()?.settings ?? null)
+      ? (showsLastBuild() ? "last" : ours()?.changed ? "changed" : null) : null;
+    const keptNote = held === "last" ? " Back to the editor now keeps the last build that worked, without these answers."
+      : held === "changed" ? " Back to the editor now keeps the build as it is, your changes included, without these answers." : "";
+    say(problem ? problem + keptNote : note || stillNamed(), !!(problem || note));
     nextBtn.disabled = !!mine;
   }
 
@@ -1151,6 +1176,16 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const SETTINGS_QUESTIONS = {
     parts: () => {
       const list = settingParts(ed().design, ours());
+      // Who sets these look keys: "players" when each player sets every one (`player = true`), "zone"
+      // when the zone sets every one for everyone, else null (mixed, no such row, or the look unread).
+      const setBy = (keys) => {
+        const rows = keys.map((k) => (lookRows()?.settings ?? []).find((r) => r?.key === k));
+        if (rows.every((r) => r?.player === true)) return "players";
+        if (rows.every((r) => r && r.player !== true)) return "zone";
+        return null;
+      };
+      const lead = (keys) => (setBy(keys) === "players" ? "they can already: " : "");
+      const tail = (keys) => (setBy(keys) === "zone" ? ", which the zone sets for everyone" : "");
       if (!list.length) return [];
       const pick = (p, k, text, why) => {
         const c = el("input", { type: "checkbox", class: "c2-check", checked: !why && !!answers.picks[p.id]?.[k], disabled: !!why, "aria-label": `${p.id}: ${text}` });
@@ -1159,10 +1194,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       };
       return list.map((p) => field(p.id, el("div", {},
         pick(p, "hide", "Players can hide it", p.canHide ? null
-          : p.shownBy ? `they can already: it's shown ${p.shownOn ? "while" : "by"} the setting ${p.shownBy}${p.shownOn ? " is on" : ""}` : "it has a Shown while of yours"),
+          : p.shownBy ? `${lead([p.shownBy])}it's shown ${p.shownOn ? "while" : "by"} the setting ${p.shownBy}${p.shownOn ? " is on" : ""}${tail([p.shownBy])}`
+          : "it has a Shown while of yours"),
         pick(p, "colour", p.colours.length > 1 ? `They can change the colours of its words (${p.colours.length} colours, a setting each)` : "They can change the colour of its words",
           p.colours.length ? null
-            : p.colourKeys.length ? `they can already: its words' colours are the ${p.colourKeys.length === 1 ? "setting" : "settings"} ${p.colourKeys.join(", ")}`
+            : p.colourKeys.length ? `${lead(p.colourKeys)}its words' colours are the ${p.colourKeys.length === 1 ? "setting" : "settings"} ${p.colourKeys.join(", ")}${tail(p.colourKeys)}`
             : "none of its words has a hex colour of its own"))));
     },
     names: () => {
