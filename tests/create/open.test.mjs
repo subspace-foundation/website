@@ -195,6 +195,12 @@ test("a broken design still opens, as files, and says why", async () => {
   assert.equal(r.ok, true); // the client would still load it
   assert.equal(r.kind, "lua");
   assert.match(r.designProblem, /design\.lua line 1: .*only plain values/);
+  // A design of named fields where the editor and the runtime walk a list opens as files too.
+  const named = [lua, { path: DESIGN_PATH, data: enc.encode("return {\n  format = 1,\n  elements = { a = { id = 'a', kind = 'text' } },\n}") }];
+  const n = await openPack(await pack(named));
+  assert.equal(n.kind, "lua");
+  assert.equal(n.design, null);
+  assert.match(n.designProblem, /design\.lua line 3: elements should be a list of tables, .*not named fields\./);
 });
 
 test("what the client refuses fails a check, in the spec's words", async () => {

@@ -47,6 +47,76 @@ test("writeDesign is stable: same design, same text, and keys in schema order", 
   assert.ok(i < j && j < k);
 });
 
+test("a hand-written design the editor and the runtime can't walk is a read problem, with its line", () => {
+  const read = (body) => readDesign(`return {\n  format = 1,\n${body}\n}`);
+  const cases = [
+    // [what's written, its line, what's said]
+    ["  elements = { a = { id = 'a', kind = 'text' } },", 3, /^elements should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}, not named fields\.$/],
+    ["  rules = 'none',", 3, /^rules should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}\.$/],
+    ["  counters = 4,", 3, /^counters should be a list of tables/],
+    ["  elements = {\n    { id = 'a', kind = 'text' },\n    3,\n  },", 5, /^elements\[2\] is not a table, but each entry of elements should be a table, \{ \.\.\. \}\.$/],
+    ["  rules = {\n    { id = 'r', when = 'load' },\n    nil,\n  },", 5, /^rules\[2\] is nil, but each entry of rules should be a table/],
+    ["  counters = { 'k' },", 3, /^counters\[1\] is not a table/],
+    ["  rules = {\n    { id = 'r', when = 'load',\n      actions = { a = { act = 'hide' } } },\n  },", 5, /^rules\[1\]\.actions should be a list of tables, .*not named fields\.$/],
+    ["  rules = {\n    { id = 'r', when = 'load', actions = {\n      { act = 'hide' },\n      'show',\n    } },\n  },", 6, /^rules\[1\]\.actions\[2\] is not a table/],
+    ["  elements = {\n    { id = 'a', kind = 'text',\n      states = { hot = { opts = {} } } },\n  },", 5, /^elements\[1\]\.states should be a list of tables, .*not named fields\.$/],
+    ["  elements = { { id = 'a', kind = 'text', states = { 5 } } },", 3, /^elements\[1\]\.states\[1\] is not a table/],
+    ["  elements = {\n    { id = 'f', kind = 'feed',\n      feed = 'kills' },\n  },", 5, /^elements\[1\]\.feed should be a table, \{ line = \{ \.\.\. \} \}\.$/],
+    ["  elements = {\n    { id = 'f', kind = 'feed', feed = {\n      line = { text = 'x' } } },\n  },", 5, /^elements\[1\]\.feed\.line should be a list of tables, .*not named fields\.$/],
+    ["  elements = { { id = 'f', kind = 'feed', feed = { line = { { text = 'a' }, true } } } },", 3, /^elements\[1\]\.feed\.line\[2\] is not a table/],
+    ["  keys = { F1 = true },", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}, not named fields\.$/],
+    ["  keys = 'F1',", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}\.$/],
+    ["  keys = {\n    'F1',\n    2,\n  },", 5, /^keys\[2\] is not a key name, but each entry of keys should be one, like 'F1'\.$/],
+    ["  keys = { 'F1', nil },", 3, /^keys\[2\] is nil, but each entry of keys should be one/],
+  ];
+  for (const [body, line, said] of cases) {
+    const r = read(body);
+    assert.equal(r.ok, false, body);
+    assert.equal(r.line, line, body);
+    assert.match(r.message, said, body);
+  }
+  // The first problem, in the order elements, rules, counters.
+  assert.match(read("  counters = 1,\n  rules = 2,\n  elements = 3,").message, /^elements/);
+  assert.match(read("  counters = 1,\n  rules = 2,").message, /^rules/);
+  assert.match(read("  keys = 1,\n  counters = 2,").message, /^counters/);
+  assert.equal(read("  keys = { 'F1', 'F5' },").ok, true);
+  assert.equal(read("  keys = {},").ok, true);
+});
+
+test("an empty table where a table is wanted reads as one, and writes back as {}", () => {
+  const r = readDesign(`return {
+  format = 1,
+  elements = { {}, { id = 'f', kind = 'feed', feed = {}, states = {} } },
+  rules = { { id = 'r', when = 'load', actions = { {} } } },
+  counters = {},
+}`);
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(r.design.elements, [{}, { id: "f", kind: "feed", feed: {}, states: [] }]);
+  assert.deepEqual(r.design.rules[0].actions, [{}]);
+  assert.deepEqual(r.design.counters, []);
+  const back = readDesign(writeDesign(r.design));
+  assert.equal(back.ok, true, back.message);
+  assert.deepEqual(back.design, r.design);
+  // A design with none of the lists, as a hand-written one may be, reads as it is.
+  assert.deepEqual(readDesign("return { format = 1 }").design, { format: 1 });
+});
+
+test("a design the editor writes, with states, a feed's line and actions, reads back exactly", () => {
+  const d = {
+    format: 1, runtime: "1.12.0",
+    elements: [
+      { id: "t", kind: "text", anchor: "top-left", x: 0, y: 0, opts: { color: "#ffffff" }, text: "{game.clock:clock}",
+        states: [{ test: { counter: "k", op: ">", value: 1 }, opts: { color: "#ff0000" } }] },
+      { id: "f", kind: "feed", anchor: "top-right", x: 0, y: 0, opts: { color: "#ffffff" }, feed: { max: 4, line: [{ text: "{event.killer.name}" }, { text: " > " }] } },
+    ],
+    counters: [{ id: "k", start: 0 }],
+    rules: [{ id: "r", when: "load", actions: [{ act: "show", target: "t", vars: { a: "x" } }, { act: "set", target: "t", field: "text", value: "y" }] }],
+  };
+  const back = readDesign(writeDesign(d));
+  assert.equal(back.ok, true, back.message);
+  assert.deepEqual(back.design, d);
+});
+
 test("comments and both string forms are read", () => {
   const src = `-- made by hand
 --[[ a long

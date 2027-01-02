@@ -77,6 +77,18 @@ async function openFiles(zip) {
   };
 }
 
+test("a hand-written design of named fields opens as it came: the editor gets a blank design, and design.lua's bytes are kept", () => {
+  const text = "return {\n  format = 1,\n  rules = {\n    { id = 'r', when = 'load', actions = { hide = { target = 'a' } } },\n  },\n}\n";
+  const bytes = enc.encode(text);
+  const opened = openDesign([{ path: DESIGN_PATH, data: bytes }, { path: MAIN_PATH, data: enc.encode(MAIN_LUA_STUB) }]);
+  assert.deepEqual(opened.design.elements, []);
+  assert.deepEqual(opened.design.rules, []);
+  assert.equal(opened.broken.line, 4);
+  assert.match(opened.broken.message, /^rules\[1\]\.actions should be a list of tables, .*not named fields\.$/);
+  assert.equal(opened.broken.text, text);
+  assert.equal(brokenBytes(opened.broken), bytes, "saved as it came until it's edited");
+});
+
 test("the file tree: each file in its folder with its owner tag, main.lua open in the script editor", async () => {
   const t = await openFiles(await designZip(design([TITLE, BOX])));
   assert.equal(t.report.kind, "design");
@@ -222,6 +234,29 @@ test("a hand-edited design.lua with one line it can't read: the line is named, t
   assert.equal(t.session.broken, null);
   await t.view.render();
   assert.match(t.$("f-msg").textContent, /The design reads again/);
+  assert.ok(t.turn("HUD"));
+});
+
+test("a hand-edited design.lua whose keys are named fields: the line is named, and putting it right opens the design", async () => {
+  const d = design([TITLE, BOX]);
+  d.keys = ["F1"];
+  const zip = await designZip(d, (s) => s.replace("keys = { 'F1' },", "keys = { F1 = true },"), "-- mine\n");
+  const t = await openFiles(zip);
+  const bad = writeDesign(d).split("\n").findIndex((l) => l.includes("keys = { 'F1' },")) + 1;
+  assert.ok(bad > 0);
+  assert.equal(t.report.designProblem, `${DESIGN_PATH} line ${bad}: keys should be a list of key names, { 'F1', 'F2' }, not named fields.`);
+  assert.deepEqual([t.session.broken.line, t.ed.design.elements], [bad, []]);
+  assert.match(t.$("f-show").textContent, new RegExp(`design\\.lua line ${bad} can't be read: keys should be a list of key names`));
+  assert.equal(t.$("f-show").labelled("The line it can't read").textContent, `${bad} |   keys = { F1 = true },`);
+  assert.match(t.$("f-turn").textContent, /Open the design first\./);
+  // Put right: the design opens, with its keys.
+  const area = t.$("f-show").labelled("design.lua text");
+  await area.type(area.value.replace("keys = { F1 = true },", "keys = { 'F1' },"));
+  await t.$("f-show").all().find((x) => x.textContent === "Open the design" && x.tagName === "BUTTON").fire("click");
+  assert.equal(t.fixed.length, 1);
+  assert.deepEqual(t.fixed[0].keys, ["F1"]);
+  assert.equal(t.session.broken, null);
+  await t.view.render();
   assert.ok(t.turn("HUD"));
 });
 
