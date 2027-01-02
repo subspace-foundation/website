@@ -617,6 +617,25 @@ test("an edit of the author's between tick and untick keeps its step, the bump w
   assert.equal(t.ed.future.length, 3);
 });
 
+test("a binding deleted by hand, then unticked: the author's deletion stays, with its own step", async () => {
+  const t = panel();
+  await t.settle();
+  t.ed.change((d) => { d.name = "Renamed"; });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  t.ed.change((d) => { delete d.elements.find((e) => e.id === "timer").shown_if; });
+  await t.settle();
+  const mine = t.ed.snapshot();
+  assert.equal(t.ed.past.length, 3, "rename, tick, the hand deletion");
+  await t.untick("timer: Players can hide it");
+  assert.equal(t.ed.snapshot(), mine, "nothing left to take back: the design as the author left it");
+  assert.equal(t.ed.past.length, 3, "the author's step isn't dropped");
+  assert.deepEqual(t.keys(), []);
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "Undo takes back the hand deletion");
+});
+
 test("with undo history from before the run, ticking then unticking leaves the design as the run found it, with no empty step", async () => {
   const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
   const t = panel([], { design: old });
