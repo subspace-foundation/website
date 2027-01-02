@@ -157,7 +157,7 @@ test("browse: a card per shared mode with its picture, maker and feature; the fi
   assert.equal(by.href, "/pilot/?name=Lyra");
   assert.equal(by.children[0].tagName, "BDI");
   assert.equal(by.children[0]._text, "Lyra");
-  assert.deepEqual(root.querySelector("#fd-feature").children.map((o) => o.value), ["", "foundation.ctf", "foundation.duel"], "features owners can add, by name; not the HUD");
+  assert.deepEqual(root.querySelector("#fd-feature").children.map((o) => o.value), ["", "foundation.ctf", "foundation.duel", "classic.custom"], "features owners can add, by name; not the HUD; then the editor's modes");
   assert.match(card("My own duel").textContent, /Yours/);
   assert.equal(card("My own duel").button("Add to my game modes"), null);
   assert.equal(card("My own duel").button("Report"), null);
@@ -180,6 +180,17 @@ test("filter by game mode, and page through", async () => {
   await sel.fire("change");
   await settle();
   assert.ok(fetch.calls.some((c) => c.path === "/api/foundry?kind=mode&feature=foundation.duel"), "back to page 1, filtered");
+});
+
+test("website#658: the game mode filter picks out modes made in the game mode editor", async () => {
+  const { root, fetch } = await open();
+  const sel = root.querySelector("#fd-feature");
+  assert.equal(sel.children.at(-1)._text, "Made in the game mode editor");
+  sel.value = "classic.custom";
+  await sel.fire("change");
+  await settle();
+  assert.ok(fetch.calls.some((c) => c.path === "/api/foundry?kind=mode&feature=classic.custom"), "the editor's feature id");
+  assert.equal(sel.value, "classic.custom");
 });
 
 test("see the settings of a shared mode", async () => {
