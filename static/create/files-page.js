@@ -915,10 +915,13 @@ export function addArenaEnds(main) {
   return lines.map((l) => l.text + l.eol).join("");
 }
 
-/** Brings a design up to runtime 1.11.1's arena ends in the editor `ed`, as one undo step. */
+/**
+ * Brings a design up to runtime 1.11.1's arena ends in the editor `ed`, as one undo step: the arena
+ * handler in each turned layer that lacks one, and the runtime, which an edit moves to this page's
+ * when the design needs a newer one (editor.js change). A design that doesn't keeps its own.
+ */
 export function applyArenaUpdate(ed) {
   ed.change((d, scripts) => {
-    if (olderThan(d.runtime, RUNTIME_VERSION)) d.runtime = RUNTIME_VERSION;
     if (typeof scripts[MAIN_PATH] === "string") scripts[MAIN_PATH] = addArenaEnds(scripts[MAIN_PATH]);
   });
 }

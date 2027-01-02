@@ -356,6 +356,18 @@ test("an arena update is offered only where the count goes on across arenas, and
   ed.undo();
   assert.equal(ed.design.runtime, "1.10.0", "one undo step");
   assert.equal(ed.scripts[MAIN_PATH], before);
+  // Only a turned layer behind: its Lua gets the arena's end, and the runtime the design chose stays.
+  const turnedOnly = new Editor(d("1.10.0", []), { scripts: { [MAIN_PATH]: before } });
+  assert.deepEqual(arenaUpdate(turnedOnly.design, turnedOnly.scripts), { runtime: false, turned: 1, from: "1.10.0" });
+  applyArenaUpdate(turnedOnly);
+  assert.equal(turnedOnly.scripts[MAIN_PATH], addArenaEnds(before));
+  assert.equal(turnedOnly.design.runtime, "1.10.0");
+  assert.equal(arenaUpdate(turnedOnly.design, turnedOnly.scripts), null);
+  // Only the runtime behind: one edit moves it.
+  const rulesOnly = new Editor(d("1.10.0", [chain]));
+  applyArenaUpdate(rulesOnly);
+  assert.equal(rulesOnly.design.runtime, RUNTIME_VERSION);
+  assert.equal(arenaUpdate(rulesOnly.design, rulesOnly.scripts), null);
 });
 
 test("what a turned layer's Lua can't follow stays in the design, naming the rule", () => {
