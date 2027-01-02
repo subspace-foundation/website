@@ -314,16 +314,20 @@ export function showGameModeEditor(box, ctx) {
     const m = current();
     if (m) m.data = st.data;
     if (me !== shown) { if (learned && st.readable) keepLink(storage, learned, how); return; } // a newer editor keeps them now
-    adoptLinks();
+    adoptLinks(learned);
     if (!st.readable) { say("Not kept: the game modes this browser keeps couldn't be read, so they aren't written over. Your changes are still here until you leave.", "err"); return; }
     if (!saveModes(storage, st.modes, st.other)) { say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err"); return; }
     for (const x of st.modes) known.set(x.id, linkKey(x));
   }
   /** The links a replaced editor's late Armory answer kept (keepLink): a stored link that differs from
       the one this editor last read or wrote, for a mode whose link this editor hasn't changed since,
-      is taken up (armory, saved and maker, as stored). Done before this editor writes the modes, or
-      saves one to the Armory, so neither writes its old link back nor makes a second Armory item. */
-  function adoptLinks() {
+      is taken up (armory, saved and maker, as stored). Done before this editor reads a link (each redraw,
+      so Share too; the delete box and its answer; an Armory open, before and after its read), writes
+      the modes, or saves one to the Armory (after a redraw, or the last save's keep), so none of
+      them uses or writes back its old link, or makes a second Armory item (website#669). `answered`:
+      a mode this editor's own Armory answer just landed for, which stands even when its link's value
+      didn't change (an unchanged re-save). */
+  function adoptLinks(answered = null) {
     if (!st.readable || !storage) return;
     let list;
     try { list = JSON.parse(storage.getItem(STORE_KEY)); } catch { return; }
@@ -331,7 +335,7 @@ export function showGameModeEditor(box, ctx) {
     for (const x of list) {
       if (!x || typeof x !== "object") continue;
       const m = st.modes.find((y) => y.id === x.id);
-      if (!m) continue;
+      if (!m || m === answered) continue;
       if (linkKey(m) !== known.get(m.id)) continue; // changed here since: this editor's stands
       for (const k of ["armory", "saved", "maker"]) delete m[k];
       Object.assign(m, linkOf(x));
@@ -388,7 +392,7 @@ export function showGameModeEditor(box, ctx) {
   /** Saves mode `m` to the Armory: a new item, or the one it is linked to. Returns whether it did. */
   async function saveArmory(m, { quiet = false } = {}) {
     if (!st.armory || !m) return false;
-    if (me === shown) adoptLinks();
+    // its links are taken up already: each caller redraws, or keeps the modes, just before
     // the link the request is made against: a late answer fills it in only while it is still so
     const asked = { armory: m.armory, saved: m.saved };
     if (m.id === st.id && st.data) m.data = st.data;
@@ -468,12 +472,14 @@ export function showGameModeEditor(box, ctx) {
       the Armory does, so it redraws as the other Armory answers do: not over a rename or delete
       box being answered (website#661), which redraws when it is. */
   async function openFromArmory(id, item) {
+    adoptLinks();
     const full = () => !linkedTo(id) && st.modes.length >= MAX_MODES;
     if (full()) { redraw(); say(`This browser keeps ${MAX_MODES} game modes; delete one to open another from your Armory.`, "err"); return; }
     let data = item;
     if (!data || !data.mode) {
       say("Reading the game mode from your Armory…", "info");
       const r = await ctx.armory.load(id);
+      adoptLinks();
       const had = linkedTo(id);
       if (!r || !r.ok) { if (had) { open(had.id); redraw(); } else redraw(); say(armoryMessage(r || {}), "err"); return; }
       data = r.data;
@@ -520,6 +526,7 @@ export function showGameModeEditor(box, ctx) {
   // ---- the top: the modes, and what to do with the one open --------------------------------------
   function render() {
     st.asking = null;
+    adoptLinks();
     const pick = el("select", { "aria-label": "Game mode", class: "gm-pick" });
     for (const m of st.modes) pick.append(el("option", { value: m.id, text: m.name }));
     pick.append(el("option", { value: "new", text: "+ New game mode" }));
@@ -654,11 +661,13 @@ export function showGameModeEditor(box, ctx) {
   }
 
   function remove() {
+    adoptLinks();
     const m = current();
     if (!m) return;
     const yes = el("button", { type: "button", class: "btn btn-danger btn-sm", text: "Delete" });
     const no = el("button", { type: "button", class: "btn btn-text btn-sm", text: "Cancel" });
     yes.addEventListener("click", () => {
+      adoptLinks();
       st.modes = st.modes.filter((x) => x.id !== m.id);
       st.id = null; st.data = null;
       say(m.armory ? `Deleted ${m.name} from this browser; it is still in your Armory.` : `Deleted ${m.name}.`, "ok");
