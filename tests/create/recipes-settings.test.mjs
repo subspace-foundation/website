@@ -151,12 +151,14 @@ after(() => undoDoc());
 Object.defineProperty(El.prototype, "style", { configurable: true, get() { return (this._style ??= {}); } });
 
 /** The recipe's panel on DESIGN, its look rows in `look` (the author's first), as the editor page gives them. */
-function panel(look = []) {
+// `on` carries an earlier panel's editor, look and dropped rows: a second run on the same pack.
+function panel(look = [], on = {}) {
   undoDoc();
   const { el: make, body, $ } = page(["e-recipe"]);
   undoDoc = installDocument(body);
-  const ed = new Editor(structuredClone(DESIGN));
-  const rows = { now: structuredClone(look) };
+  const ed = on.ed ?? new Editor(structuredClone(DESIGN));
+  const rows = on.rows ?? { now: structuredClone(look) };
+  const droppedRows = on.droppedRows ?? new Map();
   const p = createRecipePanel({
     el: make, host: $("e-recipe"), recipe: PLAYER_SETTINGS, ed: () => ed,
     putFiles() {}, dropFiles() {}, fonts: () => [], fileBytes: () => undefined, sounds: () => [], addSounds: async () => [],
@@ -166,12 +168,13 @@ function panel(look = []) {
       for (const r of structuredClone(add)) { const i = rows.now.findIndex((x) => x.key === r.key); if (i >= 0) rows.now[i] = r; else rows.now.push(r); }
     },
     dropSettings: (keys) => { rows.now = rows.now.filter((r) => !keys.includes(r.key)); },
+    droppedRows,
   });
   const host = $("e-recipe");
   const settle = async () => { await tick(); await p.settled(); await tick(); };
   const tickBox = async (label) => { const c = host.labelled(label); c.checked = true; await c.fire("change"); await settle(); };
   const keys = () => rows.now.map((r) => r.key);
-  return { p, ed, rows, host, settle, tickBox, keys };
+  return { p, ed, rows, droppedRows, host, settle, tickBox, keys };
 }
 
 test("in the panel its rows go in with its answers, and the whole run is one undo step", async () => {
@@ -236,6 +239,35 @@ test("in the panel a row another setting's Show if or the pack's Lua names stays
   assert.deepEqual(t.keys(), ["show_timer", "timer_colour", "seconds"], "main.lua still reads timer_colour");
   t.ed.change((d, scripts) => { scripts["scripts/main.lua"] = "-- nothing\n"; });
   assert.deepEqual(t.keys(), ["show_timer", "seconds"], "named by nothing now: gone");
+  // show_timer stayed as the recipe made it: it's still the recipe's, not reported as the author's.
+  t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === "Next").click();
+  assert.doesNotMatch(t.host.textContent, /Your setting show_timer/);
+  assert.ok(t.host.labelled("Name of the setting: Shows or hides timer"), "named in the recipe");
+});
+
+test("a second run on the pack: Redo brings back its row, not the first run's", async () => {
+  const click = async (t, text) => { await t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text).click(); await t.settle(); };
+  const one = panel();
+  await one.settle();
+  await one.tickBox("timer: Players can hide it");
+  for (let i = 0; i < 3; i++) await click(one, "Next");
+  await click(one, "Finish");
+  await click(one, "Back to the editor");
+  one.ed.undo();
+  assert.deepEqual(one.keys(), []);
+  const two = panel([], one);
+  await two.settle();
+  await two.tickBox("timer: Players can hide it");
+  await click(two, "Next");
+  const input = two.host.labelled("Name of the setting: Shows or hides timer");
+  input.value = "Clock on";
+  await input.fire("input");
+  await two.settle();
+  assert.equal(two.rows.now[0].name, "Clock on");
+  two.ed.undo();
+  assert.deepEqual(two.keys(), []);
+  two.ed.redo();
+  assert.deepEqual(two.rows.now.map((r) => [r.key, r.name]), [["show_timer", "Clock on"]], "the second run's row");
 });
 
 test("after Back to the editor the rows still follow Undo and Redo", async () => {

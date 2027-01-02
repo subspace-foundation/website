@@ -494,6 +494,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (mode === "live" && session) tryLook.render();
   }
 
+  // The look rows settings recipes took away, for Redo: one map for the pack, shared by its panels.
+  const dropped = new WeakMap();
+  const droppedFor = (s) => { if (!dropped.has(s)) dropped.set(s, new Map()); return dropped.get(s); };
+
   function startRecipe(r) {
     const putFiles = (list) => {
       const paths = new Set(list.map((f) => f.path));
@@ -525,6 +529,7 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       lookRows: () => lookView.tables(),
       putSettings: (rows) => { lookView.changeSettings({ add: rows }); lookShown(); },
       dropSettings: (keys) => { lookView.changeSettings({ drop: keys }); lookShown(); },
+      droppedRows: droppedFor(mine),
       fileBytes: (path) => session.files.find((f) => f.path === path)?.data,
       sounds: () => session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)),
       addSounds: (list) => addSounds(list),

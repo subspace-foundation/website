@@ -34,11 +34,12 @@ const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended:
  * it doesn't). `lookRows()` gives the look's rows ({ settings, variants }, settings null while
  * manifest.toml's can't be read), and `putSettings(rows)` (each in place of the row with its key, or
  * at the end) and `dropSettings(keys)` change its settings: a settings recipe's rows follow its
- * design as its files do.
+ * design as its files do. `droppedRows` (key -> row) holds the rows taken away for Redo to bring
+ * back: one map for every panel on the pack, so the last run's row is the one that comes back.
  */
 export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, fonts, fileBytes, paths = () => [], sounds, addSounds,
   canFire, fire, restart, tryDesign, onDone, alive = () => true, packOpen = () => true,
-  lookRows = () => null, putSettings = () => {}, dropSettings = () => {} }) {
+  lookRows = () => null, putSettings = () => {}, dropSettings = () => {}, droppedRows = new Map() }) {
   let answers = recipe.start(ed().design);
   let parts = null; // the last build, as put in the design
   const builds = []; // the builds a kept state shows or whose files are in the pack, each once, oldest first
@@ -169,11 +170,13 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       elements: there("elements"), counters: there("counters"), rules: there("rules"),
       files: b.files.filter((x) => { const bytes = fileBytes(x.path); return bytes && anyBuild(x.path, bytes); }).map((x) => x.path),
       ...(b.patch?.length ? { patch: b.patch } : {}),
-      // Its look rows, but for one changed on the Look tab since: the author's now, used as theirs.
-      ...(b.settings?.length ? { settings: b.settings.filter((r) => {
-        const now = (lookRows()?.settings ?? []).find((x) => x?.key === r.key);
-        return !now || builds.some((o) => (o.settings ?? []).some((x) => x.key === r.key && canon(x) === canon(now)));
-      }).map((r) => r.key) } : {}),
+      // The look's rows a build of this run made, still as made (one changed on the Look tab since is
+      // the author's, used as theirs), whichever build the design shows: the next build makes them again.
+      ...(() => {
+        const settings = (lookRows()?.settings ?? []).filter((now) => now && builds.some((o) => (o.settings ?? []).some((x) => x.key === now.key && canon(x) === canon(now))))
+          .map((r) => r.key);
+        return settings.length ? { settings } : {};
+      })(),
     };
   }
 
@@ -218,10 +221,12 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
    * one the recipe took away comes back when the design binds it again (Redo). A row the author
    * made, or changed on the Look tab, is never touched.
    */
-  const droppedRows = new Map(); // key -> the row as the build made it, taken away by syncSettings
   function syncSettings() {
     const rows = lookRows()?.settings;
-    if (!rows || !builds.some((b) => b.settings?.length)) return;
+    if (!rows) return;
+    // Nothing of this recipe's in the look or waiting for Redo (a closed run, long after): nothing to do.
+    const keys = new Set(builds.flatMap((b) => (b.settings ?? []).map((r) => r.key)));
+    if (!rows.some((r) => keys.has(r?.key)) && ![...droppedRows.keys()].some((k) => keys.has(k))) return;
     const bound = new Set([...JSON.stringify(ed().design).matchAll(/"look":"([^"]+)"/g)].map((m) => m[1]));
     const have = new Map(rows.map((r) => [r?.key, r]));
     const shownIf = new Set(rows.map((r) => r?.show_if?.key).filter((k) => typeof k === "string"));
