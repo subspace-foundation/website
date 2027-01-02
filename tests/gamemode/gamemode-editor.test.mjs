@@ -1477,3 +1477,27 @@ test("a late save landing during Save all: the mode it linked is saved to that i
   assert.deepEqual(armory.calls.filter((c) => c[0] === "replace").map((c) => c[1]), ["a1"]);
   assert.equal(again.ed.modes().find((m) => m.id === "m2").armory, "a1");
 });
+
+test("a stored link taken up by a redraw, then changed again in storage: the next edit keeps the second", async () => {
+  const mode = linkedMode("a1");
+  const storage = store([mode]);
+  const { box, ed } = mount({ storage, extra: { armory: armoryOf() } });
+  await ed.ready;
+  const relink = (armory, name) => {
+    const list = JSON.parse(storage.map.get(E.STORE_KEY));
+    Object.assign(list[0], { armory, saved: E.signature(name, mode.data) });
+    storage.map.set(E.STORE_KEY, JSON.stringify(list));
+  };
+  relink("a2", "Other");
+  ed.open("m1");
+  assert.equal(ed.modes()[0].armory, "a2");
+  assert.match(hint(box), /Changed since saved to your Armory\.$/);
+  relink("a3", mode.name);
+  await box.button("Duplicate").click();
+  const kept = JSON.parse(storage.map.get(E.STORE_KEY)).find((m) => m.id === "m1");
+  assert.equal(kept.armory, "a3", "the second link, not written over");
+  assert.equal(kept.saved, mode.saved);
+  ed.open("m1");
+  assert.equal(ed.modes().find((m) => m.id === "m1").armory, "a3");
+  assert.doesNotMatch(hint(box), /Changed since/, "the second link's saved, shown");
+});

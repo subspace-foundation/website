@@ -339,6 +339,7 @@ export function showGameModeEditor(box, ctx) {
       if (linkKey(m) !== known.get(m.id)) continue; // changed here since: this editor's stands
       for (const k of ["armory", "saved", "maker"]) delete m[k];
       Object.assign(m, linkOf(x));
+      known.set(m.id, linkKey(m)); // taken up: a later stored link is taken up too, not written over
     }
   }
   // an edit closes the apply preview (and stops its dry run): its plan is no longer the mode's. The
