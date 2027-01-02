@@ -1730,7 +1730,7 @@ def feature_kind(f: Feature) -> str:
 FEATURE_HEAD = ('<div class="fhead" aria-hidden="true"><span></span><span>Bundle</span>'
                 '<span>Players get</span></div>')
 
-# The game mode pictures the game mode wizard shows (static/mode-pictures.js PICTURES), by feature id.
+# The game mode pictures the game mode wizard shows (static/mode-wizard.js PICTURES), by feature id.
 MODE_PICTURES = {"foundation.ctf": "ctf", "foundation.duel": "duel", "foundation.hold-base": "hold-base",
                  "foundation.escort": "escort"}
 
