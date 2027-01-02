@@ -12,9 +12,11 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * shake 1.5.1 (1.5.0 cut a long key inside a character), a value from the pack's look 1.7.0, a
  * group the player can move 1.8.0, a feed or a token naming the kill 1.9.0, and a rule or a state
  * that tests the look or a burst at a feed 1.10.0 (1.9.0 lost a burst fired before the feed's first
- * draw), and name effects 1.11.0.
+ * draw), name effects 1.11.0, and a rule counting my kills in a row 1.11.1 (entering an arena
+ * ends the count there, as the pack creator's help says; 1.11.0 counted on across arenas).
  */
 export function runtimeNeeded(design) {
+  if (chainsMyKills(design)) return "1.11.1";
   if (Array.isArray(design.name_effects) && design.name_effects.length) return "1.11.0";
   if (usesLookTest(design) || burstsAtFeed(design)) return "1.10.0";
   if (usesFeedOrEvent(design)) return "1.9.0";
@@ -26,6 +28,10 @@ export function runtimeNeeded(design) {
   if ((design.elements || []).some((e) => e.one_at_a_time)) return "1.3.0";
   return null;
 }
+
+// A rule that counts my kills in a row (`within` on "I make a kill"): 1.11.1 ends the count on
+// entering an arena, as my death ends it.
+const chainsMyKills = (design) => (design.rules || []).some((r) => r.when === "kill.mine" && typeof r.within === "number" && r.within > 0);
 
 /** The tokens that name the kill that showed an element (runtime 1.9.0), as {event.<name>}. */
 export const EVENT_TOKENS = ["killer.name", "killer.freq", "killer.ship", "killed.name", "killed.freq", "killed.ship", "bounty", "flags"];

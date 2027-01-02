@@ -404,6 +404,17 @@ class DesignerRuntime(unittest.TestCase):
         self.assertNotIn("4 in a row", seen)
         self.assertEqual(before, after)
 
+    def test_a_chain_banner_turned_into_lua_ends_its_chain_on_entering_an_arena(self):
+        before, after = self.stepped("turn_arena_chain_before"), self.stepped("turn_arena_chain_after")
+        seen = "\n".join(before)
+        # Kills 1 and 2 in a row (DOUBLE); entering an arena ends the chain, so kills 3 and 4,
+        # 0.6 and 0.8 s after kill 2, are 1 and 2 in a row again (DOUBLE), never 3 or 4.
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#1"}', seen)
+        self.assertIn('"2 in a row: DOUBLE", {align="center",key="combo#2"}', seen)
+        self.assertNotIn('key="combo#3"', seen)
+        self.assertNotIn("TRIPLE", seen)
+        self.assertEqual(before, after)
+
     def test_a_layer_of_more_shown_elements_than_a_function_has_locals_for_turned_into_lua_draws_the_same(self):
         # 3 frames of 210 texts each, every one compared: the kill at frame 2 shows them all. The
         # spy prints 8 lines a draw (10 draws a second), so the 633 lines take about 8 s: 16 s

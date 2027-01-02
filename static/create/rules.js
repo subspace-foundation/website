@@ -23,7 +23,7 @@ export const KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"
 export const MOMENTS = [
   { id: "kill.mine", label: "I make a kill", conds: ["streak"], chain: true, fires: "kill.mine",
     help: "Your ship kills another. The pack counts your kills and streak from the kill line.",
-    chainHelp: "In a row counts your own kills. Your death ends it, like your streak: the next kill counts 1 again." },
+    chainHelp: "In a row counts your own kills. Your death ends it, like your streak, and so does entering another arena: the next kill counts 1 again." },
   { id: "streak", label: "My streak goes up", conds: ["streak"], fires: "kill.mine",
     help: "Right after each of your kills, with the new streak: add “streak at least 3” for a banner at three." },
   { id: "death", label: "I die", conds: ["streak"], chain: true, fires: "death",
