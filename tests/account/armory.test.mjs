@@ -224,6 +224,16 @@ test("the list: a card per mode, newest first, with its maker, bundle and links 
   assert.equal(card("New CTF").link("Add to an arena").href, "/my-arenas/#zone=zbound&add=foundation.ctf&mode=id1", "a zone you're bound in too");
 });
 
+test("a game mode editor mode's card: made in the editor, and opened there (website#576)", async () => {
+  const { card } = open({ items: [MODE({ name: "Dusk flags", feature: { id: "classic.custom", version: "1.0.0" } })] });
+  await settle();
+  const c = card("Dusk flags");
+  assert.match(c.textContent, /Made by Nova · made in the game mode editor · changed/);
+  assert.doesNotMatch(c.textContent, /classic\.custom/);
+  assert.equal(c.link("Open in the game mode editor").href, "/my-arenas/#zone=zmine&add=classic.custom&mode=id0");
+  assert.equal(c.link("Add to an arena"), null);
+});
+
 test("no modes, no zones: each says so", async () => {
   const { root } = open({ zones: [] });
   await settle();

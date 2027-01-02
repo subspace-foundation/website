@@ -20,6 +20,7 @@
 import { api, messageFor, forgetPilot, dateWords, PATHS } from "./account.js";
 import { armory, armoryMessage, readModeFile, modeFile, LIMITS } from "./armory-api.js";
 import { mountFiles, RENAME_FILES, SECTIONS, sectionOf, sectionNamed } from "./armory-files.js";
+import { isEditorMode } from "./gamemode-armory.js";
 
 export const ARMORY_PATH = "/armory/";
 export const ZONES_PATH = "/zones/";
@@ -45,8 +46,8 @@ export function zoneWords(z) {
 
 /** What a card says under the name: who made it, for which feature, and when it changed. */
 export function itemWords(item) {
-  const f = item.feature ? `${item.feature.id} ${item.feature.version}` : "";
-  return [`Made by ${item.made_by}`, f && `for ${f}`, `changed ${dateWords(item.updated_at)}`].filter(Boolean).join(" · ");
+  const f = isEditorMode(item) ? "made in the game mode editor" : item.feature ? `for ${item.feature.id} ${item.feature.version}` : "";
+  return [`Made by ${item.made_by}`, f, `changed ${dateWords(item.updated_at)}`].filter(Boolean).join(" · ");
 }
 
 export function mount(doc = document, env = {}) {
@@ -129,7 +130,8 @@ export function mount(doc = document, env = {}) {
     const acts = el("div", "acts am-acts");
     const z = zone();
     if (z) {
-      const add = el("a", "btn btn-primary btn-sm", "Add to an arena");
+      // an editor mode's link goes the same way: the wizard opens the game mode editor with it
+      const add = el("a", "btn btn-primary btn-sm", isEditorMode(item) ? "Open in the game mode editor" : "Add to an arena");
       add.href = modeHref(z.zone_id, item);
       acts.append(add);
     }

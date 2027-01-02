@@ -1183,6 +1183,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
     load: (id) => saved.get(id),
     save: (mode) => saved.save(mode),
     share: (id) => saved.share(id),
+    // the game mode editor's too (website#576): its modes listed, and saved again
+    list: () => saved.list(),
+    replace: (id, mode) => saved.replace(id, mode),
     names: () => {
       namesRead ||= api("/api/me", {}, fetchImpl).then((r) => {
         const a = r && r.ok && r.data ? r.data.account || r.data : null;
@@ -1712,8 +1715,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
       armory: armoryCtx,
       graphicsSources,
       // Make your own: the game mode editor in the wizard's place (gamemode-editor.js, website#339),
-      // where the zone lets owners write settings (as the classic modes)
-      makeOwn: !classicOk ? undefined : () => {
+      // where the zone lets owners write settings (as the classic modes). `openArmory`: an editor
+      // mode's Armory id, from an Armory link the wizard passes on with the item it read (website#576).
+      makeOwn: !classicOk ? undefined : (openArmory, openItem) => {
         addBox.replaceChildren();
         addBox.wizard = null;
         showGameModeEditor(addBox, {
@@ -1725,6 +1729,9 @@ export async function showOwnerFeatures(name, box, content, ctx) {
           mapHref: editorHref(zid, name, `/my-arenas/#${new URLSearchParams({ zone: zid, arena: name, tab: "mode" })}`),
           bundles: () => showAdd(),
           onApplied: (done) => { ownerSettings = settingsAfter(ownerSettings, done); after(); },
+          armory: armoryCtx,
+          openArmory: typeof openArmory === "string" ? openArmory : "",
+          openItem: typeof openArmory === "string" ? openItem : undefined,
         });
       },
     });

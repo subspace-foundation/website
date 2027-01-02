@@ -19,9 +19,12 @@
      objective whose rules are all locked says so, and the Review counts what stays as it is.
    - **Apply** is set_arena_settings: a dry run first (what would change, what the zone would
      refuse), then the write, both in batches of at most 64.
-   - **Where modes are kept.** Dare kept them in the account. Here they stay in this browser (at
-     most MAX_MODES) until the Armory takes this kind of game mode; nothing leaves the page but the
-     settings Apply writes.
+   - **Where modes are kept.** Dare kept them in the account. Here the browser keeps the working
+     copy (at most MAX_MODES), as you edit, and with an account Save to my Armory keeps it there too
+     (website#576): a `classic.custom` mode (gamemode-armory.js), which the editor opens again, a
+     link from the Armory opens here, and Share to the Foundry shares. The Armory takes 60 changes
+     an hour, so saving is a button, not every edit. The browser's modes are offered for moving to
+     the Armory once.
    - **Timers** belong to the arena: the panel links to its Timers tab (arena-timers.js, zone-link
      owner timers), which saves them through the zone.
    - **Graphics** and the Escort objective need a bundle on a Foundation zone (the flag and the
@@ -36,6 +39,8 @@ import * as T from "./gamemode-templates.js";
 import { applyPlan, canSet, specsFrom, intended, lockedWords, neverSent, NOT_OFFERED } from "./gamemode-locks.js";
 import { lockedReason, previewLines, cannotPreview, localPreview } from "./owner-settings.js";
 import { batches } from "./settings-file.js";
+import { toArmory, toSettings, fromSettings, isEditorMode } from "./gamemode-armory.js";
+import { LIMITS, modeProblem, armoryMessage } from "./armory-api.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -45,6 +50,8 @@ export const MAX_MODES = 25;
 export const STORE_KEY = "foundation.gamemodes/1";
 /** A mode's name: at most this many characters. */
 export const NAME_CHARS = 40;
+/** Set once the browser's modes were offered for moving to the Armory (website#576). */
+export const MOVED_KEY = "foundation.gamemodes/moved";
 
 export const PANELS = [["objective", "Objective"], ["teams", "Teams"], ["scoring", "Scoring"], ["time", "Time"],
   ["flags", "Flags / ball"], ["ships", "Ships"], ["graphics", "Graphics"], ["review", "Review"], ["timers", "Timers"]];
@@ -106,10 +113,37 @@ export function readModes(storage) {
   const modes = [];
   const other = [];
   for (const m of list) {
-    if (usable(m) && modes.length < MAX_MODES) modes.push({ id: m.id, name: m.name.slice(0, NAME_CHARS), data: normalise(m.data) });
+    if (usable(m) && modes.length < MAX_MODES) modes.push({ id: m.id, name: m.name.slice(0, NAME_CHARS), data: normalise(m.data), ...linkOf(m) });
     else other.push(m);
   }
   return { modes, readable: true, other };
+}
+
+/** A kept mode's link to the Armory (website#576): the item's id (`armory`), what it held when last
+    saved or opened (`saved`, a signature), and its maker's name (`maker`), each only when kept. */
+function linkOf(m) {
+  const out = {};
+  for (const k of ["armory", "saved", "maker"]) if (typeof m[k] === "string" && m[k]) out[k] = m[k];
+  return out;
+}
+
+/** What a mode would hold in the Armory, to tell whether it changed since it was saved there. How
+    it is shown (one step at a time, one page, tabs) isn't a change. */
+export function signature(name, data) {
+  const s = toSettings(data);
+  delete s["wizard.experience"];
+  return JSON.stringify([name, s]);
+}
+
+/** Why the Armory won't take `mode` (an editor mode's `foundation.mode/1`), in the editor's words,
+    or "": the service's limits first (site-service docs/api.md, "Armory"), then its shape. */
+export function armoryProblem(mode, limits = LIMITS) {
+  const n = Object.keys(mode.settings || {}).length;
+  if (n > 200) return `it changes ${n} things from a blank mode, and the Armory keeps at most 200.`;
+  const max = limits.mode_bytes || LIMITS.mode_bytes;
+  if (new TextEncoder().encode(JSON.stringify(mode)).length > max) return `it is larger than ${Math.round(max / 1024)} KB, the most a game mode may be.`;
+  const p = modeProblem(mode, { limits });
+  return p ? p.replace(/^./, (c) => c.toLowerCase()) : "";
 }
 
 /** Keeps `modes` in `storage`, then `other` (the entries readModes couldn't use) as they were; false
@@ -212,12 +246,16 @@ function el(tag, attrs, ...kids) {
     (OwnerSettings all), ask(op, args) (the zone, as the arena's page asks it), timersHref,
     bundles() (back to the game modes list), storage (default localStorage), onApplied(written)
     (the { section, key, value } the zone set, also after a write that stopped partway),
-    writesPerMinute (the zone's WritesPerMinute, zone_info's policy.writes_per_minute) }. */
+    writesPerMinute (the zone's WritesPerMinute, zone_info's policy.writes_per_minute),
+    armory ({ names(), list(), load(id), save(mode), replace(id, mode), share(id) }: the account's
+    Armory, as zone-owner-features.js's armoryCtx; names() null without an account session),
+    openArmory (an Armory item's id to open first, from an Armory link), openItem (that item, when
+    the page has read it already) }. */
 export function showGameModeEditor(box, ctx) {
   doc = box.ownerDocument || doc;
   const storage = ctx.storage || (typeof localStorage !== "undefined" ? localStorage : null);
   const read = readModes(storage);
-  const st = { modes: read.modes, readable: read.readable, other: read.other,id: null, data: null, open: null, tab: "objective", step: 0, making: null, asking: null, preview: null, map: null, mapAsked: false };
+  const st = { modes: read.modes, readable: read.readable, other: read.other,id: null, data: null, open: null, tab: "objective", step: 0, making: null, asking: null, saving: null, armory: null, preview: null, map: null, mapAsked: false };
   const settings = () => (typeof ctx.settings === "function" ? ctx.settings() : ctx.settings) || [];
   const all = ctx.all === true;
   const top = el("div", { class: "gm" });
@@ -242,8 +280,156 @@ export function showGameModeEditor(box, ctx) {
     if (!st.readable) { say("Not kept: the game modes this browser keeps couldn't be read, so they aren't written over. Your changes are still here until you leave.", "err"); return; }
     if (!saveModes(storage, st.modes, st.other)) say("Not kept: this browser won't keep it (full, or private browsing). Your changes are still here until you leave.", "err");
   }
-  // an edit closes the apply preview (and stops its dry run): its plan is no longer the mode's
-  function changed() { st.preview = null; keep(); renderBody(); }
+  // an edit closes the apply preview (and stops its dry run): its plan is no longer the mode's. The
+  // top's note says when it changed since saved to the Armory (an edit has changed st.data, which
+  // the mode shares, before this runs).
+  function changed() {
+    st.preview = null; keep();
+    const note = top.querySelector(".gm-where");
+    if (note) note.textContent = whereKept();
+    renderBody();
+  }
+  function whereKept() {
+    const m = current();
+    if (!m || !m.armory) return "Kept in this browser.";
+    return m.saved === signature(m.name, m.id === st.id && st.data ? st.data : m.data) ? "Kept in this browser and your Armory." : "Kept in this browser. Changed since saved to your Armory.";
+  }
+
+  // ---- keeping the modes (the account's Armory, website#576) ------------------------------------
+  // st.armory: { names, items } once the account is read; null without an account session, or
+  // before. items: the Armory's editor modes, last changed first.
+  const moved = () => { try { return !storage || storage.getItem(MOVED_KEY) !== null; } catch { return true; } };
+  const markMoved = () => { try { storage.setItem(MOVED_KEY, "1"); } catch { /* offered again next time */ } };
+  async function loadArmory() {
+    const names = await ctx.armory.names();
+    if (!Array.isArray(names) || !names.length) {
+      if (ctx.openArmory) say("Sign in to open game modes from your Armory.", "err");
+      return;
+    }
+    const r = typeof ctx.armory.list === "function" ? await ctx.armory.list() : null;
+    const items = r && r.ok && r.data && Array.isArray(r.data.items) ? r.data.items.filter((x) => x && isEditorMode(x) && typeof x.id === "string") : [];
+    st.armory = { names, items };
+    if (ctx.openArmory) await openFromArmory(ctx.openArmory, ctx.openItem);
+    else render();
+  }
+  // a redraw drops the button that was clicked: focus goes to its new one, unless the pilot moved on
+  const refocus = (text) => {
+    const a = doc.activeElement;
+    if (a && a !== doc.body) return;
+    const b = Array.from(top.querySelectorAll("button")).find((x) => x.textContent === text);
+    if (b) b.focus();
+  };
+  const makerOf = (m) => (m.maker ? m.maker : st.armory.names[0]);
+  // a copy kept from someone else's share: the service won't share it again (as the Armory page,
+  // Share isn't offered)
+  const mine = (m) => !m.maker || st.armory.names.some((n) => n.toLowerCase() === m.maker.toLowerCase());
+  const linkedTo = (id) => st.modes.find((m) => m.armory === id) || null;
+
+  /** Saves mode `m` to the Armory: a new item, or the one it is linked to. Returns whether it did. */
+  async function saveArmory(m, { quiet = false } = {}) {
+    if (!st.armory || !m) return false;
+    if (m.id === st.id && st.data) m.data = st.data;
+    const mode = toArmory(m.name, m.data, makerOf(m));
+    const problem = armoryProblem(mode);
+    if (problem) { say(`${m.name} isn't saved to your Armory: ${problem} It stays kept in this browser.`, "err"); return false; }
+    // what is sent, taken now: an edit or rename made while the Armory answers isn't in it, and the
+    // mode then reads as changed since saved
+    const sent = signature(m.name, m.data);
+    if (!quiet) say(`Saving ${mode.name} to your Armory…`, "info");
+    let r = m.armory ? await ctx.armory.replace(m.armory, mode) : await ctx.armory.save(mode);
+    // deleted from the Armory meanwhile: keep it there anew, under your own name, and say so
+    let anew = "";
+    if (m.armory && r && r.status === 404) {
+      const was = makerOf(m);
+      delete m.armory; delete m.maker;
+      r = await ctx.armory.save({ ...mode, made_by: st.armory.names[0] });
+      anew = `${mode.name} was no longer in your Armory, so it is kept there again as a new game mode${was !== st.armory.names[0] ? `, made by ${st.armory.names[0]} now, not ${was}` : ""}.`;
+    }
+    if (!r || !r.ok || !r.data || typeof r.data.id !== "string") { say(`${mode.name} isn't saved to your Armory. ${armoryMessage(r || {})}`, "err"); return false; }
+    m.armory = r.data.id;
+    m.saved = sent;
+    st.armory.items = [r.data, ...st.armory.items.filter((x) => x.id !== r.data.id)];
+    keep();
+    if (anew) say(anew, "info");
+    else if (!quiet) say(`Saved ${mode.name} to your Armory.`, "ok");
+    return true;
+  }
+
+  async function share() {
+    const m = current();
+    if (!m || !m.armory || !mine(m) || st.saving) return;
+    st.saving = "share"; render();
+    try {
+      if (m.saved !== signature(m.name, m.data) && !(await saveArmory(m))) return;
+      say(`Sharing ${m.name} in the Foundry…`, "info");
+      const r = await ctx.armory.share(m.armory);
+      if (!r || !r.ok) { say(`${m.name} isn't shared. ${armoryMessage(r || {})}`, "err"); return; }
+      say(`Shared ${m.name} in the Foundry. After a change, save and share it again to show the change there.`, "ok");
+    } finally { st.saving = null; render(); refocus("Share to the Foundry"); }
+  }
+
+  async function saveOpen() {
+    if (st.saving) return;
+    st.saving = "save"; render();
+    try { await saveArmory(current()); } finally { st.saving = null; render(); refocus("Save to my Armory"); }
+  }
+
+  /** The browser's modes that aren't in the Armory, offered for moving there once. */
+  async function moveAll() {
+    if (st.saving) return;
+    const list = st.modes.filter((m) => !m.armory);
+    st.saving = "move"; markMoved(); render();
+    let done = 0;
+    try {
+      for (const m of list) {
+        say(`Saving ${m.name} to your Armory (${done + 1} of ${list.length})…`, "info");
+        if (!(await saveArmory(m, { quiet: true }))) break;
+        done++;
+      }
+    } finally { st.saving = null; render(); refocus("Save to my Armory"); }
+    if (done === list.length) say(done === 1 ? "Saved your game mode to your Armory. This browser keeps it too, as you work on it."
+      : `Saved all ${done} game modes to your Armory. This browser keeps them too, as you work on them.`, "ok");
+    else if (done) say(`Saved ${done} of ${list.length} game modes to your Armory; ${msg.textContent} Save the others one by one.`, "err");
+  }
+
+  /** Opens Armory item `id` here, as the Armory has it now (`item`: the item already read, from an
+      Armory link). The browser's copy linked to it takes the Armory's answers, unless it has
+      changes of its own not saved there yet; without a copy, a new one is kept. */
+  async function openFromArmory(id, item) {
+    const have = linkedTo(id);
+    if (!have && st.modes.length >= MAX_MODES) { render(); say(`This browser keeps ${MAX_MODES} game modes; delete one to open another from your Armory.`, "err"); return; }
+    let data = item;
+    if (!data || !data.mode) {
+      say("Reading the game mode from your Armory…", "info");
+      const r = await ctx.armory.load(id);
+      if (!r || !r.ok) { if (have) { open(have.id); render(); } else render(); say(armoryMessage(r || {}), "err"); return; }
+      data = r.data;
+    }
+    const mode = data && data.mode && typeof data.mode === "object" ? data.mode : null;
+    if (!mode) { render(); say(armoryMessage({}), "err"); return; }
+    if (!isEditorMode(mode)) { render(); say(`${String(mode.name || "That mode")} is set up in the game mode wizard, not the editor.`, "err"); return; }
+    const name = cleanName(mode.name) || "Game mode";
+    const answers = normalise(fromSettings(mode.settings));
+    const maker = typeof mode.made_by === "string" && mode.made_by ? mode.made_by : "";
+    if (have) {
+      if (have.saved !== signature(have.name, have.data)) {
+        open(have.id); render();
+        say(`${have.name} has changes in this browser not saved to your Armory yet: Save to my Armory keeps them there.`, "info");
+        return;
+      }
+      Object.assign(have, { name, data: answers, saved: signature(name, answers) });
+      if (maker) have.maker = maker;
+      open(have.id); keep(); render();
+      say(`Opened ${name} from your Armory.`, "ok");
+      return;
+    }
+    const m = { id: newId(), name, data: answers, armory: id };
+    if (maker) m.maker = maker;
+    m.saved = signature(m.name, m.data);
+    st.modes = [m, ...st.modes];
+    open(m.id); keep(); render();
+    say(`Opened ${m.name} from your Armory.`, "ok");
+  }
   function open(id) {
     const m = st.modes.find((x) => x.id === id);
     st.id = m ? m.id : null; st.data = m ? normalise(m.data) : null;
@@ -260,22 +446,48 @@ export function showGameModeEditor(box, ctx) {
     pick.value = st.id || "new";
     pick.addEventListener("change", () => {
       if (pick.value === "new") { pick.value = st.id || "new"; make(); return; }
+      if (pick.value.startsWith("armory:")) {
+        const id = pick.value.slice("armory:".length);
+        pick.value = st.id || "new";
+        void openFromArmory(id);
+        return;
+      }
       open(pick.value); render();
     });
     const btn = (text, fn, cls = "btn btn-secondary btn-sm") => { const b = el("button", { type: "button", class: cls, text }); b.addEventListener("click", fn); return b; };
     const back = ctx.bundles ? btn("Back to the game modes list", () => ctx.bundles(), "btn btn-text btn-sm") : null;
+    // the Armory's editor modes this browser has no copy of, to open from there
+    const elsewhere = st.armory ? st.armory.items.filter((x) => !linkedTo(x.id)) : [];
+    if (elsewhere.length) {
+      const og = el("optgroup", { label: "In your Armory" });
+      for (const x of elsewhere) og.append(el("option", { value: `armory:${x.id}`, text: x.name }));
+      pick.insertBefore(og, pick.lastChild);
+      pick.value = st.id || "new";
+    }
+    const m = current();
+    const saved = whereKept();
+    const busy = (b) => { if (b && st.saving) b.disabled = true; return b; };
     const head = el("div", { class: "gm-top" }, pick,
       st.id ? btn("Rename", rename) : null, st.id ? btn("Duplicate", duplicate) : null, st.id ? btn("Delete", remove) : null,
-      el("span", { class: "hint", text: "Kept in this browser." }), back);
-    if (st.making) { top.replaceChildren(head, makePanel()); return; }
+      st.id && st.armory ? busy(btn("Save to my Armory", saveOpen)) : null,
+      m && m.armory && st.armory && mine(m) ? busy(btn("Share to the Foundry", share)) : null,
+      el("span", { class: "hint gm-where", text: saved }), back);
+    // the browser's modes, offered for moving to the Armory once
+    const unsaved = st.armory && st.readable && !moved() ? st.modes.filter((x) => !x.armory).length : 0;
+    const offer = unsaved ? el("div", { class: "gm-ask gm-move" },
+      el("b", { text: `Save ${unsaved === 1 ? "the game mode" : `the ${unsaved} game modes`} this browser keeps to your Armory, so ${unsaved === 1 ? "it's" : "they're"} on your account?` }),
+      busy(btn("Save to my Armory", moveAll, "btn btn-primary btn-sm")),
+      btn("Not now", () => { markMoved(); render(); }, "btn btn-text btn-sm")) : null;
+    const lead = offer ? [head, offer] : [head];
+    if (st.making) { top.replaceChildren(...lead, makePanel()); return; }
     if (!st.id) {
-      top.replaceChildren(head, el("div", { class: "gm-empty" },
+      top.replaceChildren(...lead, el("div", { class: "gm-empty" },
         el("p", { text: "A game mode is a set of rules you keep and apply to any of your arenas: what pilots try to do, the teams, scoring, time and ships. First time? The editor walks you through it." }),
         btn("Make a game mode", make, "btn btn-primary")));
       return;
     }
     const body = el("div", { class: "gm-body" });
-    top.replaceChildren(head, body);
+    top.replaceChildren(...lead, body);
     st.body = body;
     renderBody();
   }
@@ -367,12 +579,15 @@ export function showGameModeEditor(box, ctx) {
     const no = el("button", { type: "button", class: "btn btn-text btn-sm", text: "Cancel" });
     yes.addEventListener("click", () => {
       st.modes = st.modes.filter((x) => x.id !== m.id);
-      st.id = null; st.data = null; say(`Deleted ${m.name}.`, "ok"); keep();
+      st.id = null; st.data = null;
+      say(m.armory ? `Deleted ${m.name} from this browser; it is still in your Armory.` : `Deleted ${m.name}.`, "ok");
+      keep(); // after: a browser that won't keep it says so
       if (st.modes[0]) open(st.modes[0].id);
       render();
     });
     no.addEventListener("click", render);
-    top.replaceChildren(el("div", { class: "gm-ask" }, el("b", { text: `Delete the game mode ${m.name}? This can't be undone.` }), yes, no));
+    const ask = m.armory ? `Delete ${m.name} from this browser? It stays in your Armory, to open again.` : `Delete the game mode ${m.name}? This can't be undone.`;
+    top.replaceChildren(el("div", { class: "gm-ask" }, el("b", { text: ask }), yes, no));
   }
 
   // ---- views: first time (one step at a time), some (one page), expert (tabs) --------------------
@@ -886,5 +1101,6 @@ export function showGameModeEditor(box, ctx) {
 
   if (st.modes[0]) open(st.modes[0].id);
   render();
-  return { open: (id) => { open(id); render(); }, modes: () => st.modes };
+  const ready = ctx.armory && typeof ctx.armory.names === "function" ? loadArmory() : Promise.resolve();
+  return { open: (id) => { open(id); render(); }, modes: () => st.modes, ready, openArmory: (id) => openFromArmory(id) };
 }

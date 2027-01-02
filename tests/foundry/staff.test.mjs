@@ -16,7 +16,7 @@ const REPORTS = () => [
     { rid: "R1", fid: "F1", account_id: 21, reason: "spam", note: "Links to <a>a shop</a>.", created_at: 1796100000 },
     { rid: "R2", fid: "F1", account_id: 22, reason: "offensive", note: "", created_at: 1796200000 },
   ] },
-  { item: ITEM("F2", "Borrowed mode"), owner_id: 8, reports: [
+  { item: ITEM("F2", "Borrowed mode", { feature: { id: "classic.custom", version: "1.0.0" } }), owner_id: 8, reports: [
     { rid: "R3", fid: "F2", account_id: 23, reason: "not_theirs", note: "It's my zone's.", created_at: 1796300000 },
   ] },
 ];
@@ -152,6 +152,9 @@ test("an admin: Game modes and Reports tabs; Reports says how many wait and grou
   const g = group("Spammy duel");
   assert.match(g.textContent, /Made by Lyra · for foundation\.duel 0\.1\.0 · owner account 7/);
   assert.match(g.textContent, /2 open reports/);
+  // a game mode editor mode reads as one (website#576), not as a bundle id
+  assert.match(group("Borrowed mode").textContent, /Made by Lyra · made in the game mode editor · owner account 8/);
+  assert.doesNotMatch(group("Borrowed mode").textContent, /classic\.custom/);
   assert.match(g.textContent, /Spam or advertising · account 21 · \d+ \w+ 2026/);
   assert.ok(g.all().some((e) => e._text === "Links to <a>a shop</a>."), "the note is text");
   assert.equal(g.all().filter((e) => e.tagName === "A").length, 1, "only See it");

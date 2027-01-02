@@ -34,6 +34,9 @@ test("an Armory row: maps open in the map editor, game modes in the wizard, the 
   const mode = armoryRow(item({ kind: "mode", id: "AAAAAAAAAAAAAAAA", name: "Quick CTF", size: 900, feature: { id: "foundation.ctf", version: "0.2.2" } }));
   assert.deepEqual([mode.sub, mode.href, mode.action],
     ["Game mode · 900 B", "/my-arenas/#add=foundation.ctf&mode=AAAAAAAAAAAAAAAA", "Open in the wizard"]);
+  // a game mode editor mode goes the same way, and the wizard opens the editor with it (website#576)
+  const own = armoryRow(item({ kind: "mode", id: "BBBBBBBBBBBBBBBB", name: "Dusk flags", size: 300, feature: { id: "classic.custom", version: "1.0.0" } }));
+  assert.deepEqual([own.href, own.action], ["/my-arenas/#add=classic.custom&mode=BBBBBBBBBBBBBBBB", "Open in the game mode editor"]);
   assert.equal(wizardHref(item({ kind: "mode" })), "", "a mode without its bundle can't open the wizard");
   assert.equal(armoryRow(item({ kind: "mode" })).href, "/armory/");
   const tiles = armoryRow(item({ kind: "tileset", name: "Neon" }));
