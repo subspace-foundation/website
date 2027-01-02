@@ -588,6 +588,24 @@ test("on an old design with no counters or rules, ticking then unticking leaves 
   assert.equal(t.ed.future.length, 0);
 });
 
+test("an edit of the author's between tick and untick keeps its step, the bump with it, and Undo takes each back", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  const bumped = t.ed.design.runtime;
+  t.ed.change((d) => { d.name = "Renamed"; });
+  await t.settle();
+  await t.untick("timer: Players can hide it");
+  assert.equal(el(t.ed.design, "timer").shown_if, undefined, "the binding is taken back");
+  assert.equal(t.ed.design.name, "Renamed", "the author's edit stays");
+  assert.equal(t.ed.design.runtime, bumped, "the bump stays: the run was interrupted");
+  assert.equal(t.ed.past.length, 3, "tick, the author's edit, untick");
+  t.ed.undo(); t.ed.undo(); t.ed.undo();
+  await t.settle();
+  assert.deepEqual(t.ed.design, old);
+});
+
 test("with a problem in the answers, it says Back to the editor keeps the last build that worked", async () => {
   const t = panel();
   await t.settle();
