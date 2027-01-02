@@ -23,6 +23,7 @@ test("the design's game state: goal and flag-win rules, the nearest flag, {score
       { id: "u", kind: "text", text: { look: "title", default: "Go" } },
       { id: "v", kind: "text", text: { look: "banner", default: "Score {score}" } },
       { id: "w", kind: "text", text: "{me.kills} kills" },
+      { id: "g", kind: "text", text: "Round {game.clock:clock}" },
     ],
     rules: [
       { id: "a", when: "goal", actions: [{ act: "sound", asset: "s.wav" }] },
@@ -30,6 +31,7 @@ test("the design's game state: goal and flag-win rules, the nearest flag, {score
       { id: "c", when: "flag_victory", actions: [] },
       { id: "e", when: "kill.mine", actions: [{ act: "burst", spec: { at: "flag" } }, { act: "show", target: "t", place: "flag" }] },
       { id: "f", when: "load", actions: [{ act: "show", target: "w", vars: { note: "{scores.timer:clock}" } }] },
+      { id: "h", when: "load", actions: [{ act: "set", target: "g", field: "text", value: "{game.clock}" }] },
     ],
     counters: [{ id: "k", start: 0 }],
   };
@@ -38,18 +40,27 @@ test("the design's game state: goal and flag-win rules, the nearest flag, {score
     "1 rule run when a flag game is won",
     "2 actions at the nearest flag",
     "the arena's scores ({scores.…}) in 2 texts",
+    "the game mode's clock ({game.clock}) in 2 texts",
     "2 values bound to a look text with {score}",
   ]);
+  // Each form of the clock's token, and one text that only looks like it.
+  const clock = (text) => designGameState({ elements: [{ id: "t", kind: "text", text }] });
+  for (const t of ["{game.clock}", "{game.clock:int}", "left: {game.clock:clock}"]) assert.deepEqual(clock(t), ["the game mode's clock ({game.clock}) in 1 text"], t);
+  for (const t of ["{game.clocks}", "game.clock", "{game.time}"]) assert.deepEqual(clock(t), [], t);
+  assert.deepEqual(designGameState({ elements: [{ id: "t", kind: "text", text: { look: "k", default: "{game.clock:clock}" } }] }), ["the game mode's clock ({game.clock}) in 1 text"], "a bound text's own default");
   assert.deepEqual(designGameState({ elements: [{ text: { look: "title", default: "Go" } }] }, [{ key: "title", default: "Go" }]), [], "a look text without {score}");
 });
 
-test("a script's game state: the four oss tables and the two API 2 hooks, not in comments", () => {
+test("a script's game state: the oss tables, the game clock and the arena's timers, and the two API 2 hooks, not in comments", () => {
   assert.deepEqual(namedGameState("local p = oss.players()\nfunction on_goal(ev) end\nlocal s = oss . scores()"), ["oss.players", "oss.scores", "on_goal"]);
   assert.deepEqual(namedGameState("-- oss.flags() would do\n--[[ on_flag_victory\n oss.balls ]] local x = 1"), []);
   assert.deepEqual(namedGameState("--[==[ oss.scores ]] still a comment ]==] print(oss.balls)"), ["oss.balls"]);
   assert.deepEqual(namedGameState('print("-- not a comment", oss.flags)'), ["oss.flags"], "a string's -- starts no comment");
   assert.deepEqual(namedGameState("local t = [[ -- ]] oss.flags()"), ["oss.flags"], "nor a long string's");
   assert.deepEqual(namedGameState("my_oss.players_list = 1; on_goals = 2; oss.visible_players()"), [], "other names aren't it");
+  assert.deepEqual(namedGameState("local a = oss.arena_timers()\nlocal c = oss . game_clock()"), ["oss.game_clock", "oss.arena_timers"], "the clock and the timers, in order");
+  assert.deepEqual(namedGameState("-- oss.game_clock()\nlocal x = oss.game_clocks or oss.arena_timer"), [], "not in a comment, nor another name");
+  assert.deepEqual(scriptGameState({ "scripts/hud.lua": "print(oss.scores(), oss.game_clock())" }), ["scripts/hud.lua names oss.scores and oss.game_clock"]);
   assert.equal(withoutLuaComments("a -- b\nc"), "a  \nc");
   assert.deepEqual(scriptGameState({
     "scripts/main.lua": "function on_flag_victory() print(oss.flags()) end",

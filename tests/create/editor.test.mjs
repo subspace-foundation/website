@@ -7,6 +7,8 @@ import { FIELDS, fieldsFor, fieldByKey, helpFor, fieldProblem, luaValue, EFFECTS
 import { imageSize, assetPath, imageProblem, gridFont, sliceGrid, imagesIn, usesOf } from "../../static/create/assets.js";
 import { layoutBoxes, offScreen, offScreenAnywhere } from "../../static/create/layout.js";
 import { writeDesign, readDesign, RUNTIME_VERSION } from "../../static/create/design.js";
+import { loadLook } from "../../static/create/look.js";
+import { withLookDefaults } from "../../static/create/bind.js";
 import { png } from "./png.mjs";
 
 const blank = () => ({ format: 1, runtime: "1.1.0", elements: [], counters: [], rules: [] });
@@ -675,4 +677,24 @@ test("the history keeps the pack's own scripts with the design: typing is one st
   const f = new Editor(blank(), { scripts: outside });
   f.setScript("scripts/main.lua", "y");
   assert.equal(outside["scripts/main.lua"], "x", "the editor keeps its own copy");
+});
+
+test("the look's settings can't bring a newer runtime's token: a look text holds no braces but its own", () => {
+  // runtimeNeeded reads no look settings. A text setting whose default holds the game clock or a
+  // kill's tokens is refused, so the look has no settings and each binding keeps its own default.
+  const bound = { ...blank(), runtime: "1.7.0", elements: [{ id: "t", kind: "text", anchor: "top-left", x: 0, y: 0, opts: {}, text: { look: "title", default: "Go" } }] };
+  for (const d of ["{game.clock:clock}", "{game.clock}", "{event.killer.name}", "{event.bounty:int}"]) {
+    const look = loadLook([{ key: "title", type: "text", name: "Title", default: d, tokens: ["team", "player", "score"] }], undefined, []);
+    assert.deepEqual(look.settings, [], d);
+    assert.ok(look.problems.length, d);
+    const saved = withLookDefaults(bound, look);
+    assert.equal(saved.elements[0].text.default, "Go", `${d}: the binding keeps its own default`);
+    assert.equal(runtimeNeeded(saved), "1.7.0", d);
+  }
+  // A default with the look's own tokens is kept and written into the binding, and needs only the look's runtime.
+  const look = loadLook([{ key: "title", type: "text", name: "Title", default: "{team} leads by {score}", tokens: ["team", "score"] }], undefined, []);
+  assert.equal(look.settings.length, 1);
+  const saved = withLookDefaults(bound, look);
+  assert.equal(saved.elements[0].text.default, "{team} leads by {score}");
+  assert.equal(runtimeNeeded(saved), "1.7.0");
 });

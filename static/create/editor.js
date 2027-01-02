@@ -37,7 +37,8 @@ export function runtimeNeeded(design, scripts = {}) {
 export const GAME_CLOCK = /\{game\.clock(?::[A-Za-z]*)?\}/;
 // A text the runtime fills, as written in the design: an element's own (or a look-bound text's
 // default), a feed line's parts, a Set's new text or a show's vars. (A panel's title fills only
-// the look's own tokens.)
+// the look's own tokens.) The look's settings add none: a look text holds no braces but its own
+// tokens ({team}, {player}, {score}), in its default and in any value a zone or player sets.
 function designTexts(design) {
   const out = [];
   const add = (v) => {
