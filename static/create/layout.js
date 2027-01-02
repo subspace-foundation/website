@@ -111,10 +111,10 @@ export function layoutBoxes(design, { width, height, images = {} }) {
         // A frame is a list, { x, y, w, h }; anything else is the whole image, as the runtime takes it.
         const src = Array.isArray(o.src) ? o.src : null;
         const iw = src ? num(src[2]) : img?.width, ih = src ? num(src[3]) : img?.height;
+        // A side the box takes as 32, with no size from the element, the image or the frame, is a guess.
+        rough = (!w && !iw) || (!h && !ih);
         if (!w) w = iw || 32;
         if (!h) h = ih || 32;
-        // A guess, where the size comes from neither the image nor a frame's numbers.
-        rough = src ? iw === undefined || ih === undefined : !img;
       }
       left = x - fx * w;
       top = y - fy * h;

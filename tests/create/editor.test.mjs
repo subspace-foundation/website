@@ -755,5 +755,10 @@ test("a hand-written pivot or frame that isn't a list lays out as the runtime dr
   assert.equal(unknown.rough, true, "an image not in the pack");
   const framed = layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "x.png", anchor: "top-left", x: 0, y: 0, opts: { src: [0, 0, 16, 8] } }] }, { ...screen, images })[0];
   assert.equal(framed.rough, false, "a frame gives the size without the image");
+  // Each side on its own: a side set on the element is no guess; a frame's 0 is none.
+  const sized = (w, src) => layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "x.png", anchor: "top-left", x: 0, y: 0, w, opts: { src } }] }, { ...screen, images })[0];
+  assert.deepEqual([sized(10, [0, 0, "x", 20]).w, sized(10, [0, 0, "x", 20]).h, sized(10, [0, 0, "x", 20]).rough], [10, 20, false]);
+  assert.equal(sized(10, [0, 0, 16, "x"]).rough, true);
+  assert.deepEqual([img([0, 0, 0, 0]).w, img([0, 0, 0, 0]).rough], [32, true], "a frame of no size");
   for (const src of [undefined, "abcd", 5, { x: 0 }]) assert.deepEqual([img(src).w, img(src).h], [64, 48], String(JSON.stringify(src)));
 });
