@@ -598,17 +598,17 @@ test("with a problem in the answers, it says Back to the editor keeps the last b
   await gone.fire("input");
   await undone.settle();
   assert.match(undone.host.textContent, /Each name is/);
-  assert.doesNotMatch(undone.host.textContent, /keeps the last build/);
+  assert.doesNotMatch(undone.host.textContent, /Back to the editor now keeps/);
   // Nothing picked yet: nothing built, so nothing to keep, and no such note.
   const none = panel();
   await none.settle();
-  assert.doesNotMatch(none.host.textContent, /keeps the last build/);
+  assert.doesNotMatch(none.host.textContent, /Back to the editor now keeps/);
   // Settings that can't be read from the start: a problem, but nothing was built to keep.
   const unread = panel([], { rows: { now: null } });
   await unread.settle();
   await unread.tickBox("timer: Players can hide it");
   assert.match(unread.host.textContent, /manifest\.toml's settings can't be read/);
-  assert.doesNotMatch(unread.host.textContent, /keeps the last build/);
+  assert.doesNotMatch(unread.host.textContent, /Back to the editor now keeps/);
 });
 
 test("reopened, ticking and unticking takes back only this run's build, not the last run's", async () => {

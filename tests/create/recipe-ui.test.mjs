@@ -106,7 +106,7 @@ test("with a problem, Back to the editor says what it keeps: the last timer, or 
   t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
   await t.settle();
   await t.enter("Seconds", "0");
-  assert.match(t.msg(), /Back to the editor now keeps the design as it is, your changes included, without these answers\.$/);
+  assert.match(t.msg(), /Back to the editor now keeps the build as it is, your changes included, without these answers\.$/);
   await t.button("Back to the editor").click();
   await t.settle();
   assert.equal(t.ed.element("timer").x, 40);

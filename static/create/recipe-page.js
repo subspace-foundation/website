@@ -462,11 +462,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const other = Object.entries(p).find(([k]) => k !== step.id);
     const problem = mine || (other ? `${steps().find((s) => s.id === other[0])?.title ?? "Another step"}: ${other[1]}` : "");
     // Leaving now keeps the last build that worked: the answers with a problem aren't in it.
-    // The last build, or the last build changed by hand since (the design as it is then).
+    // The last build, or the last build changed by hand since (its parts or files, as they are then).
     const held = problem && cur && cur === parts && !isEmptyBuild(cur) && !recipe.none?.(answers, ed().design, ours(), lookRows()?.settings ?? null)
       ? (showsLastBuild() ? "last" : ours()?.changed ? "changed" : null) : null;
     const keptNote = held === "last" ? " Back to the editor now keeps the last build that worked, without these answers."
-      : held === "changed" ? " Back to the editor now keeps the design as it is, your changes included, without these answers." : "";
+      : held === "changed" ? " Back to the editor now keeps the build as it is, your changes included, without these answers." : "";
     say(problem ? problem + keptNote : note || stillNamed(), !!(problem || note));
     nextBtn.disabled = !!mine;
   }
