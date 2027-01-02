@@ -78,3 +78,16 @@ test("a Foundry card's words: the editor's rules summary, and each tuned ship", 
   assert.deepEqual(w.ships, ["Warbird: 2 settings tuned", "Javelin: 1 setting tuned"]);
   assert.deepEqual(A.editorWords({ "game.none": true, "ships.pace": "fast" }), { summary: "Fast pace, standard items.", ships: [] });
 });
+
+test("a share's hostile keys name no answer: nothing throws, and nothing outside the answers changes", () => {
+  const hostile = { "__proto__.__proto__": [], "__proto__.polluted": "yes", "constructor.prototype.polluted": "yes", "ships.__proto__.x": "y",
+    "ships.tweaks.__proto__": "1", "wizard.__proto__": "x", "toString": "no", "ships.pace": "fast" };
+  let d;
+  assert.doesNotThrow(() => { d = back(hostile); });
+  assert.equal(d.ships.pace, "fast", "the rest still reads");
+  assert.equal({}.polluted, undefined);
+  assert.equal(Object.prototype.polluted, undefined);
+  assert.equal(Object.getPrototypeOf(d.ships.tweaks), Object.prototype);
+  assert.deepEqual(d.ships.tweaks, {});
+  assert.doesNotThrow(() => A.editorWords(hostile));
+});

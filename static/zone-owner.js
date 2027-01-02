@@ -20,6 +20,7 @@ import { showOwnerFeatures } from "./zone-owner-features.js";
 import { settingsEditor } from "./owner-settings.js";
 import { showControls, controlKinds, controlRefusal } from "./arena-controls.js";
 import { rightKinds, rightControls } from "./zone-rights.js";
+import { EDITOR_FEATURE } from "./gamemode-armory.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -321,6 +322,8 @@ export function openOwnerPart(box, { edit = "", add = "", mode = "" } = {}) {
   // itself when the arena can't take it.
   const wizard = sec.querySelector(".of-add")?.wizard;
   if (mode && wizard) { wizard.fromArmory(mode); return ""; }
+  // a game mode editor mode needs no bundle: the editor opens from the wizard (website#576)
+  if (mode && add === EDITOR_FEATURE.id) return "Your game mode from the game mode editor can't be opened here now: this arena's Game mode tab doesn't offer the editor.";
   if (mode) return "Your saved mode can't be added here now: the zone may not list its bundle for owners, or the arena may have as many bundles as it allows.";
   const pick = sec.querySelector(".of-add")?.querySelector("select");
   const ok = pick && Array.from(pick.children).some((o) => o.value === add);

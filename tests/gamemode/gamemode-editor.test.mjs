@@ -664,3 +664,76 @@ test("an Armory link to a mode this browser has: its copy takes the Armory's ans
   assert.equal(mine.ed.modes()[0].data.game.teams.count, 2);
   assert.match(mine.box.querySelector(".gm-msg").textContent, /Flags \(mine\) has changes in this browser not saved to your Armory yet: Save to my Armory keeps them there\./);
 });
+
+test("an edit made while the Armory saves isn't marked saved, and opening the mode from the Armory then keeps it", async () => {
+  const armory = armoryOf();
+  const storage = store(null);
+  const { box, ed } = mount({ storage, extra: { armory } });
+  await ed.ready;
+  await makeCtf(box);
+  await box.button("Save to my Armory").click();
+  await tick();
+  // the next save waits: the pilot edits meanwhile
+  let answer;
+  const replace = armory.replace;
+  armory.replace = (id, mode) => new Promise((resolve) => { answer = () => resolve(replace(id, mode)); });
+  await box.byText("Rabbit").parent.click();
+  const saving = box.button("Save to my Armory").click();
+  await tick();
+  await box.byText("Turf").parent.click();
+  answer();
+  await saving; await tick(); await tick();
+  assert.equal(armory.held.get("a1").mode.settings["game.objective"], "rabbit", "the Armory has what was sent");
+  assert.equal(ed.modes()[0].data.game.objective, "turf");
+  assert.equal(hint(box), "Kept in this browser. Changed since saved to your Armory.");
+  // an Armory link to it now keeps this browser's edit, and says so
+  const again = mount({ storage, extra: { armory: armoryOf({ items: [armory.held.get("a1")] }), openArmory: "a1" } });
+  await again.ed.ready;
+  assert.equal(again.ed.modes()[0].data.game.objective, "turf");
+  assert.match(again.box.querySelector(".gm-msg").textContent, /has changes in this browser not saved to your Armory yet/);
+});
+
+test("the same during the move: a mode edited while it is moved reads as changed since saved", async () => {
+  const one = { id: "m1", name: "First", data: E.newData("ctf", "expert") };
+  const armory = armoryOf();
+  let answer;
+  const save = armory.save;
+  armory.save = (mode) => new Promise((resolve) => { answer = () => resolve(save(mode)); });
+  const { box, ed } = mount({ storage: store([one]), extra: { armory } });
+  await ed.ready;
+  const moving = box.querySelector(".gm-move").button("Save to my Armory").click();
+  await tick();
+  await box.byText("Rabbit").parent.click();
+  answer();
+  await moving; await tick(); await tick();
+  assert.equal(ed.modes()[0].armory, "a1");
+  assert.equal(hint(box), "Kept in this browser. Changed since saved to your Armory.");
+});
+
+test("a copy kept from someone else's share has no Share; one deleted from the Armory meanwhile is saved anew, and the pilot is told", async () => {
+  const d = E.newData("rabbit", "expert");
+  const kept = { id: "k1", kind: "mode", name: "Bunny hop", made_by: "Ace", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Bunny hop", d, "Ace") };
+  const armory = armoryOf({ items: [kept] });
+  const { box, ed } = mount({ extra: { armory, openArmory: "k1" } });
+  await ed.ready;
+  assert.ok(box.button("Save to my Armory"));
+  assert.equal(box.button("Share to the Foundry"), null, "the service won't share someone else's work");
+  armory.held.delete("k1");
+  await box.button("Save to my Armory").click();
+  await tick();
+  assert.equal(armory.calls.at(-1)[1].made_by, "Nova");
+  assert.match(box.querySelector(".gm-msg").textContent, /^Bunny hop was no longer in your Armory, so it is kept there again as a new game mode, made by Nova now, not Ace\.$/);
+  assert.ok(box.button("Share to the Foundry"), "yours now, so it can be shared");
+});
+
+test("changing only how the mode is shown isn't a change since saved", async () => {
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage: store(null), extra: { armory } });
+  await ed.ready;
+  await makeCtf(box);
+  await box.button("Save to my Armory").click();
+  await tick();
+  await box.button("Show everything on one page").click();
+  assert.equal(ed.modes()[0].data.wizard.experience, "some");
+  assert.equal(hint(box), "Kept in this browser and your Armory.");
+});

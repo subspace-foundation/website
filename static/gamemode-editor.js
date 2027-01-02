@@ -127,8 +127,13 @@ function linkOf(m) {
   return out;
 }
 
-/** What a mode would hold in the Armory, to tell whether it changed since it was saved there. */
-export const signature = (name, data) => JSON.stringify([name, toSettings(data)]);
+/** What a mode would hold in the Armory, to tell whether it changed since it was saved there. How
+    it is shown (one step at a time, one page, tabs) isn't a change. */
+export function signature(name, data) {
+  const s = toSettings(data);
+  delete s["wizard.experience"];
+  return JSON.stringify([name, s]);
+}
 
 /** Why the Armory won't take `mode` (an editor mode's `foundation.mode/1`), in the editor's words,
     or "": the service's limits first (site-service docs/api.md, "Armory"), then its shape. */
@@ -315,6 +320,9 @@ export function showGameModeEditor(box, ctx) {
     if (b) b.focus();
   };
   const makerOf = (m) => (m.maker ? m.maker : st.armory.names[0]);
+  // a copy kept from someone else's share: the service won't share it again (as the Armory page,
+  // Share isn't offered)
+  const mine = (m) => !m.maker || st.armory.names.some((n) => n.toLowerCase() === m.maker.toLowerCase());
   const linkedTo = (id) => st.modes.find((m) => m.armory === id) || null;
 
   /** Saves mode `m` to the Armory: a new item, or the one it is linked to. Returns whether it did. */
@@ -324,22 +332,32 @@ export function showGameModeEditor(box, ctx) {
     const mode = toArmory(m.name, m.data, makerOf(m));
     const problem = armoryProblem(mode);
     if (problem) { say(`${m.name} isn't saved to your Armory: ${problem} It stays kept in this browser.`, "err"); return false; }
-    if (!quiet) say(`Saving ${m.name} to your Armory…`, "info");
+    // what is sent, taken now: an edit or rename made while the Armory answers isn't in it, and the
+    // mode then reads as changed since saved
+    const sent = signature(m.name, m.data);
+    if (!quiet) say(`Saving ${mode.name} to your Armory…`, "info");
     let r = m.armory ? await ctx.armory.replace(m.armory, mode) : await ctx.armory.save(mode);
-    // deleted from the Armory meanwhile: keep it there anew
-    if (m.armory && r && r.status === 404) { delete m.armory; delete m.maker; r = await ctx.armory.save({ ...mode, made_by: st.armory.names[0] }); }
-    if (!r || !r.ok || !r.data || typeof r.data.id !== "string") { say(`${m.name} isn't saved to your Armory. ${armoryMessage(r || {})}`, "err"); return false; }
+    // deleted from the Armory meanwhile: keep it there anew, under your own name, and say so
+    let anew = "";
+    if (m.armory && r && r.status === 404) {
+      const was = makerOf(m);
+      delete m.armory; delete m.maker;
+      r = await ctx.armory.save({ ...mode, made_by: st.armory.names[0] });
+      anew = `${mode.name} was no longer in your Armory, so it is kept there again as a new game mode${was !== st.armory.names[0] ? `, made by ${st.armory.names[0]} now, not ${was}` : ""}.`;
+    }
+    if (!r || !r.ok || !r.data || typeof r.data.id !== "string") { say(`${mode.name} isn't saved to your Armory. ${armoryMessage(r || {})}`, "err"); return false; }
     m.armory = r.data.id;
-    m.saved = signature(m.name, m.data);
+    m.saved = sent;
     st.armory.items = [r.data, ...st.armory.items.filter((x) => x.id !== r.data.id)];
     keep();
-    if (!quiet) say(`Saved ${m.name} to your Armory.`, "ok");
+    if (anew) say(anew, "info");
+    else if (!quiet) say(`Saved ${mode.name} to your Armory.`, "ok");
     return true;
   }
 
   async function share() {
     const m = current();
-    if (!m || !m.armory || st.saving) return;
+    if (!m || !m.armory || !mine(m) || st.saving) return;
     st.saving = "share"; render();
     try {
       if (m.saved !== signature(m.name, m.data) && !(await saveArmory(m))) return;
@@ -452,7 +470,7 @@ export function showGameModeEditor(box, ctx) {
     const head = el("div", { class: "gm-top" }, pick,
       st.id ? btn("Rename", rename) : null, st.id ? btn("Duplicate", duplicate) : null, st.id ? btn("Delete", remove) : null,
       st.id && st.armory ? busy(btn("Save to my Armory", saveOpen)) : null,
-      m && m.armory && st.armory ? busy(btn("Share to the Foundry", share)) : null,
+      m && m.armory && st.armory && mine(m) ? busy(btn("Share to the Foundry", share)) : null,
       el("span", { class: "hint gm-where", text: saved }), back);
     // the browser's modes, offered for moving to the Armory once
     const unsaved = st.armory && st.readable && !moved() ? st.modes.filter((x) => !x.armory).length : 0;

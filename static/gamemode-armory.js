@@ -67,16 +67,17 @@ export function fromSettings(settings) {
   for (const [k, v] of Object.entries(s)) {
     if (k.startsWith("ships.tweaks.")) {
       const t = k.slice("ships.tweaks.".length);
-      if (t && (typeof v === "string" || typeof v === "number")) d.ships.tweaks[t] = String(v);
+      if (t && t !== "__proto__" && (typeof v === "string" || typeof v === "number")) d.ships.tweaks[t] = String(v);
       continue;
     }
     const path = k.split(".");
     let at = d;
-    for (const p of path.slice(0, -1)) at = at && plain(at[p]) ? at[p] : null;
+    // only the answers' own members: a key such as "__proto__.__proto__" names none
+    for (const p of path.slice(0, -1)) at = at && Object.hasOwn(at, p) && plain(at[p]) ? at[p] : null;
     const last = path[path.length - 1];
     const fits = (was) => (Array.isArray(was) ? Array.isArray(v) && v.every((n) => typeof n === "number") : typeof v === typeof was);
-    if (at && Object.prototype.hasOwnProperty.call(at, last) && !plain(at[last])) { if (fits(at[last])) at[last] = v; }
-    else if (at && path[0] === "wizard" && path.length === 2 && typeof v === "string") at[last] = v; // template, and answers to come
+    if (at && Object.hasOwn(at, last) && !plain(at[last])) { if (fits(at[last])) at[last] = v; }
+    else if (at && path[0] === "wizard" && path.length === 2 && last !== "__proto__" && typeof v === "string") at[last] = v; // template, and answers to come
   }
   return d;
 }
