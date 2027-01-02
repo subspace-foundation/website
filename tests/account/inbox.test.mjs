@@ -1,0 +1,411 @@
+// Unit tests for the inbox page (static/inbox.js). Run: node --test tests/account/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mount, agoWords, threadPath, noteHref, SAID } from "../../static/inbox.js";
+import { openInbox, routes, settle } from "./inbox-dom.mjs";
+
+const NOW = 1_800_000_600; // the tests' clock, in seconds
+
+const me = (...names) => [200, { names: names.map((name) => ({ name, created_at: 1 })) }];
+const note = (o) => ({ id: 12, kind: "mention", to: "Nova", actor: "Vega", actor_linked: true, wall: "Lyra",
+  thread: 9, text: "hi @Nova", created_at: NOW - 30, read: false, ...o });
+const conv = (o) => ({ id: 31, with: "Rigel", as: "Nova", linked: true, last: "See you", at: NOW - 7200,
+  from_me: false, unread: 1, ...o });
+const inbox = (o = {}) => [200, { counts: { notes: 1, messages: 1, latest: 12 }, notes: [note()], conversations: [conv()], ...o }];
+const msg = (o) => ({ id: 30, from: "Nova", to: "Rigel", text: "Around tonight?", created_at: NOW - 7300, mine: true, ...o });
+const thread = (o = {}) => [200, { with: "Rigel", as: "Nova", linked: true, more: false,
+  messages: [msg(), msg({ id: 31, from: "Rigel", to: "Nova", text: "See you", mine: false })], ...o }];
+
+const base = (o = {}) => ({
+  "GET /api/me": me("Nova"),
+  "GET /api/me/inbox": inbox(),
+  "GET /api/me/messages?message=31": thread(),
+  ...o,
+});
+const texts = (list) => Array.from(list.children).map((li) => li.textContent);
+const keys = (f) => f.calls.map((c) => c.key);
+
+test("words and paths", () => {
+  assert.equal(agoWords(NOW - 10, NOW * 1000), "just now");
+  assert.equal(agoWords(NOW - 300, NOW * 1000), "5 min ago");
+  assert.equal(agoWords(NOW - 3 * 3600, NOW * 1000), "3 h ago");
+  assert.equal(agoWords(Date.UTC(2027, 0, 1) / 1000, Date.UTC(2027, 0, 5)), "1 Jan 2027");
+  assert.equal(threadPath({ message: 31 }), "/api/me/messages?message=31");
+  assert.equal(threadPath({ with: "Iron Kite", as: "Nova" }, 30), "/api/me/messages?with=Iron+Kite&as=Nova&before=30");
+  assert.equal(noteHref(note()), "/pilot/?name=Lyra#post-12");
+  assert.equal(noteHref(note({ wall: "Iron Kite", id: 7 })), "/pilot/?name=Iron%20Kite#post-7");
+  assert.deepEqual(Object.keys(SAID), ["reply", "mention", "wall"]);
+});
+
+test("signed out, it asks to sign in and comes back here", async () => {
+  const f = routes({ "GET /api/me": [401, { error: { code: "not_signed_in", message: "" } }], "GET /api/me/inbox": [401, {}] });
+  const { $ } = await openInbox(mount, f);
+  assert.equal($("#ib-page").hidden, true);
+  assert.equal($("#ib-signin").hidden, false);
+  assert.equal($("#ib-signin-link").href, "/sign-in/?return=" + encodeURIComponent("https://subspacefoundation.com/inbox/"));
+});
+
+test("a service that can't answer says so and shows nothing", async () => {
+  const f = routes(base({ "GET /api/me/inbox": [503, { error: { code: "internal", message: "" } }] }));
+  const { $ } = await openInbox(mount, f);
+  assert.equal($("#ib-page").hidden, true);
+  assert.notEqual($("#ib-state").textContent, "");
+  assert.notEqual($("#ib-state").textContent, "Loading…");
+});
+
+test("lists conversations and notes, with counts, and names as text", async () => {
+  const f = routes(base({ "GET /api/me/inbox": inbox({
+    notes: [note(), note({ id: 11, kind: "reply", actor: "<b>x</b>", wall: "Nova", read: true, text: "<i>yo</i>" }),
+      note({ id: 10, kind: "wall", actor: "Lyra", wall: "Nova" })],
+  }) }));
+  const { $ } = await openInbox(mount, f);
+  assert.equal($("#ib-page").hidden, false);
+  assert.equal($("#ib-msgcount").textContent, "1");
+  assert.equal($("#ib-notecount").textContent, "1");
+  assert.deepEqual(texts($("#ib-convlist")), ["Rigel2 h agoSee you1"]);
+  assert.deepEqual(texts($("#ib-notelist")), [
+    "Vega mentioned you on Lyra's wallhi @Nova".replace("wallhi", "walljust nowhi"),
+    "<b>x</b> replied in your thread on your walljust now<i>yo</i>",
+    "Lyra wrote on your walljust nowhi @Nova",
+  ]);
+  const links = Array.from($("#ib-notelist").children).map((li) => li.children[0]);
+  assert.deepEqual(links.map((a) => a.href), ["/pilot/?name=Lyra#post-12", "/pilot/?name=Nova#post-11", "/pilot/?name=Nova#post-10"]);
+  assert.deepEqual(Array.from($("#ib-notelist").children).map((li) => li.className), ["ib-note unread", "ib-note", "ib-note unread"]);
+  // names keep their own direction, and message text its own
+  const head = links[1].children[0];
+  assert.equal(head.children[0].children[0].tagName, "BDI");
+  assert.equal(links[1].children[2].getAttribute("dir"), "auto");
+  // one name: no "to" or "as" anywhere
+  assert.doesNotMatch(texts($("#ib-notelist")).join(), /· to/);
+  assert.equal($("#ib-convnone").hidden, true);
+  assert.equal($("#ib-notenone").hidden, true);
+});
+
+test("with two names or more, notes and conversations say which name", async () => {
+  const f = routes(base({ "GET /api/me": me("Nova", "Star"),
+    "GET /api/me/inbox": inbox({ notes: [note({ to: "Star" })], conversations: [conv({ as: "Star", linked: false, from_me: true, unread: 0 })] }) }));
+  const { $ } = await openInbox(mount, f);
+  assert.match(texts($("#ib-notelist"))[0], /· to Star/);
+  assert.deepEqual(texts($("#ib-convlist")), ["Rigel (name let go) as Star2 h agoYou: See you"]);
+});
+
+test("an empty inbox says how to start", async () => {
+  const f = routes(base({ "GET /api/me/inbox": inbox({ counts: { notes: 0, messages: 0, latest: 0 }, notes: [], conversations: [] }) }));
+  const { $ } = await openInbox(mount, f);
+  assert.equal($("#ib-convnone").hidden, false);
+  assert.equal($("#ib-notenone").hidden, false);
+  assert.equal($("#ib-msgcount").hidden, true);
+});
+
+test("the notes tab marks them read up to the newest shown, and only when some are unread", async () => {
+  const f = routes(base({ "POST /api/me/inbox/read": [200, { notes: 0, messages: 1, latest: 12 }] }));
+  const { $, root, win, loc } = await openInbox(mount, f, { hash: "#notes" });
+  assert.equal($("#ib-notes").hidden, false);
+  assert.equal($("#ib-messages").hidden, true);
+  const read = f.calls.filter((c) => c.key === "POST /api/me/inbox/read");
+  assert.deepEqual(read.map((c) => c.body), [{ upto: 12 }]);
+  assert.equal($("#ib-notecount").hidden, true);
+  assert.ok(win.checks >= 1, "the header hears of it");
+  assert.equal(loc.replaced, "/inbox/#notes");
+  // back and forth: nothing more to mark
+  const tabs = Array.from(root.querySelectorAll(".ib-tab"));
+  await tabs[0].click();
+  await tabs[1].click();
+  await settle();
+  assert.equal(f.calls.filter((c) => c.key === "POST /api/me/inbox/read").length, 1);
+});
+
+test("arrow keys move between the tabs", async () => {
+  const f = routes(base({ "POST /api/me/inbox/read": [200, { notes: 0, messages: 1, latest: 12 }] }));
+  const { root, doc, $ } = await openInbox(mount, f);
+  const [msgs, notes] = Array.from(root.querySelectorAll(".ib-tab"));
+  await msgs.fire("keydown", { key: "ArrowRight" });
+  assert.equal(notes.getAttribute("aria-selected"), "true");
+  assert.equal(notes.getAttribute("tabindex"), "0");
+  assert.equal(msgs.getAttribute("tabindex"), "-1");
+  assert.ok(doc.activeElement === notes);
+  assert.equal($("#ib-notes").hidden, false);
+});
+
+test("opening a conversation shows it, says who it's with and reads the inbox again", async () => {
+  const f = routes(base());
+  const { $, doc, win } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  assert.ok(keys(f).includes("GET /api/me/messages?message=31"));
+  assert.equal($("#ib-with").textContent, "Rigel");
+  assert.equal($("#ib-profile").hidden, false);
+  assert.equal($("#ib-profile").href, "/pilot/?name=Rigel");
+  assert.equal($("#ib-compose").hidden, false);
+  assert.equal($("#ib-as-note").hidden, true, "one name: nothing to say");
+  assert.deepEqual(texts($("#ib-msglist")), ["Around tonight?2 h ago", "See you2 h ago"]);
+  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.className), ["ib-dm mine", "ib-dm"]);
+  assert.ok(doc.activeElement === $("#ib-text"));
+  assert.equal(keys(f).filter((k) => k === "GET /api/me/inbox").length, 2, "read again: it is read now");
+  assert.ok(win.checks >= 1);
+  const open = Array.from($("#ib-convlist").children)[0].children[0];
+  assert.match(open.className, /current/);
+});
+
+test("with two names the open conversation says which one writes", async () => {
+  const f = routes(base({ "GET /api/me": me("Nova", "Star") }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  assert.equal($("#ib-as-note").hidden, false);
+  assert.equal($("#ib-as-note").textContent, "You write as Nova.");
+});
+
+test("a pilot who let the name go: readable, unlinked, and nothing to write in", async () => {
+  const f = routes(base({ "GET /api/me/messages?message=31": thread({ linked: false }) }));
+  const { $, doc } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-profile").hidden, true);
+  assert.equal($("#ib-gone").hidden, false);
+  assert.match($("#ib-gone").textContent, /^Rigel has let this name go/);
+  assert.ok(doc.activeElement === $("#ib-with"));
+});
+
+test("sending: the conversation's own names, the message added, the box emptied", async () => {
+  const sent = msg({ id: 40, text: "On my way" });
+  const f = routes(base({ "POST /api/me/messages": [200, { message: "Sent to Rigel.", sent }] }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "  On my way ";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  const post = f.calls.find((c) => c.key === "POST /api/me/messages");
+  assert.deepEqual(post.body, { to: "Rigel", as: "Nova", text: "On my way" });
+  assert.equal($("#ib-text").value, "");
+  assert.equal(texts($("#ib-msglist")).at(-1), "On my way2 h ago");
+  assert.equal($("#ib-msg").textContent, "");
+});
+
+test("what is typed while a message goes stays in the box, and waits its turn", async () => {
+  let answer;
+  const f = routes(base({ "POST /api/me/messages": () => new Promise((r) => { answer = r; }) }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "first";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  $("#ib-text").value = "second";
+  await $("#ib-text").fire("keydown", { key: "Enter" });
+  assert.equal(f.calls.filter((c) => c.key === "POST /api/me/messages").length, 1, "one at a time");
+  answer([200, { sent: msg({ id: 43, text: "first" }) }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-text").value, "second");
+});
+
+test("Enter sends and Shift+Enter doesn't; an empty box sends nothing", async () => {
+  const f = routes(base({ "POST /api/me/messages": [200, { sent: msg({ id: 41, text: "x" }) }] }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  let stopped = false;
+  $("#ib-text").value = "x";
+  await $("#ib-text").fire("keydown", { key: "Enter", shiftKey: true, preventDefault() { stopped = true; } });
+  assert.equal(stopped, false);
+  assert.equal(f.calls.filter((c) => c.key === "POST /api/me/messages").length, 0);
+  $("#ib-text").value = "   ";
+  await $("#ib-text").fire("keydown", { key: "Enter" });
+  await settle();
+  assert.equal(f.calls.filter((c) => c.key === "POST /api/me/messages").length, 0);
+  assert.equal($("#ib-msg").textContent, "Write something first.");
+  $("#ib-text").value = "x";
+  await $("#ib-text").fire("keydown", { key: "Enter" });
+  await settle();
+  assert.equal(f.calls.filter((c) => c.key === "POST /api/me/messages").length, 1);
+});
+
+test("Enter in an open list of names picks the name and sends nothing; Ctrl+Enter sends", async () => {
+  const f = routes(base({ "GET /api/names?q=Ve": [200, { names: ["Vega"] }],
+    "POST /api/me/messages": [200, { sent: msg({ id: 42, text: "hi @Ve" }) }] }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  const posts = () => f.calls.filter((c) => c.key === "POST /api/me/messages").length;
+  await $("#ib-text").type_("hi @Ve");
+  await settle();
+  // the browser runs every keydown listener with one event: preventDefault marks it
+  const enter = (o = {}) => { const e = { key: "Enter", ...o, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopPropagation() {} }; return e; };
+  await $("#ib-text").fire("keydown", enter());
+  await settle();
+  assert.equal(posts(), 0);
+  assert.equal($("#ib-text").value, "hi @Vega ");
+  await $("#ib-text").type_("hi @Ve");
+  await settle();
+  await $("#ib-text").fire("keydown", enter({ ctrlKey: true }));
+  await settle();
+  assert.equal(posts(), 1);
+});
+
+test("a refused message says why in the service's words and keeps the text", async () => {
+  const f = routes(base({ "POST /api/me/messages": [429, { error: { code: "message_limit", message: "Slow down a little: one message every 2 seconds." } }] }));
+  const { $, doc } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "again";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  assert.equal($("#ib-msg").textContent, "Slow down a little: one message every 2 seconds.");
+  assert.equal($("#ib-text").value, "again");
+  assert.ok(doc.activeElement === $("#ib-msg"));
+  assert.equal($("#ib-send").disabled, false);
+});
+
+test("signed out while sending: the sign-in shows", async () => {
+  const f = routes(base({ "POST /api/me/messages": [401, { error: { code: "not_signed_in", message: "" } }] }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "hi";
+  await $("#ib-compose").fire("submit");
+  assert.equal($("#ib-signin").hidden, false);
+});
+
+test("a new message with two names: no name is picked for you", async () => {
+  const f = routes(base({ "GET /api/me": me("Nova", "Star"),
+    "GET /api/me/messages?with=Vega&as=Star": thread({ with: "Vega", as: "Star", messages: [] }) }));
+  const { $, doc } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  assert.equal($("#ib-to").hidden, false);
+  assert.equal($("#ib-as-wrap").hidden, false);
+  assert.deepEqual(Array.from($("#ib-as").children).map((o) => [o.value, o.textContent]), [["", "Choose a name"], ["Nova", "Nova"], ["Star", "Star"]]);
+  assert.equal($("#ib-as").value, "");
+  assert.ok(doc.activeElement === $("#ib-to-name"));
+  await $("#ib-to").fire("submit");
+  assert.equal($("#ib-msg").textContent, "Type the pilot name to write to.");
+  $("#ib-to-name").value = " Vega ";
+  const before = f.calls.length;
+  await $("#ib-to").fire("submit");
+  assert.equal(f.calls.length, before, "nothing sent without a name chosen");
+  assert.equal($("#ib-msg").textContent, "Choose which of your names to write as.");
+  assert.ok(doc.activeElement === $("#ib-as"));
+  $("#ib-as").value = "Star";
+  await $("#ib-to").fire("submit");
+  await settle();
+  assert.ok(keys(f).includes("GET /api/me/messages?with=Vega&as=Star"));
+  assert.equal($("#ib-to").hidden, true);
+  assert.equal($("#ib-empty").hidden, false);
+  assert.equal($("#ib-empty").textContent, "No messages with Vega yet. Say hello.");
+  // the choice is kept for the next new message
+  await $("#ib-new").click();
+  assert.equal($("#ib-as").value, "Star");
+});
+
+test("?to= with one name opens the conversation at once", async () => {
+  const f = routes(base({ "GET /api/me/messages?with=Vega&as=Nova": thread({ with: "Vega", messages: [] }) }));
+  const { $ } = await openInbox(mount, f, { search: "?to=Vega" });
+  assert.equal($("#ib-as-wrap").hidden, true, "one name: nothing to choose");
+  assert.ok(keys(f).includes("GET /api/me/messages?with=Vega&as=Nova"));
+  assert.equal($("#ib-with").textContent, "Vega");
+  assert.equal($("#ib-compose").hidden, false);
+});
+
+test("?to= that can't open keeps the form, with the name and the reason", async () => {
+  const f = routes(base({ "GET /api/me/messages?with=Nobody&as=Nova": [404, { error: { code: "no_such_pilot", message: "No pilot by that name." } }] }));
+  const { $ } = await openInbox(mount, f, { search: "?to=Nobody" });
+  assert.equal($("#ib-to").hidden, false);
+  assert.equal($("#ib-to-name").value, "Nobody");
+  assert.equal($("#ib-msg").textContent, "No pilot by that name.");
+});
+
+test("?to= with two names waits for the name to write as", async () => {
+  const f = routes(base({ "GET /api/me": me("Nova", "Star") }));
+  const { $, doc } = await openInbox(mount, f, { search: "?to=Vega" });
+  assert.equal($("#ib-to").hidden, false);
+  assert.equal($("#ib-to-name").value, "Vega");
+  assert.ok(doc.activeElement === $("#ib-as"));
+  assert.ok(!keys(f).some((k) => k.startsWith("GET /api/me/messages")));
+});
+
+test("older messages come before the ones shown", async () => {
+  const f = routes(base({
+    "GET /api/me/messages?message=31": thread({ more: true }),
+    "GET /api/me/messages?with=Rigel&as=Nova&before=30": thread({ more: false, messages: [msg({ id: 20, text: "one" }), msg({ id: 21, text: "two" })] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  assert.equal($("#ib-older").hidden, false);
+  await $("#ib-older").click();
+  await settle();
+  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["20", "21", "30", "31"]);
+  assert.equal($("#ib-older").hidden, true);
+});
+
+test("older messages of an unlinked conversation are asked for by its message", async () => {
+  const f = routes(base({
+    "GET /api/me/messages?message=31": thread({ more: true, linked: false }),
+    "GET /api/me/messages?message=30&before=30": thread({ linked: false, messages: [msg({ id: 20 })] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  await $("#ib-older").click();
+  await settle();
+  assert.ok(keys(f).includes("GET /api/me/messages?message=30&before=30"));
+  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["20", "30", "31"]);
+});
+
+test("a conversation answered late gives way to the one opened after it", async () => {
+  let late;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=31": () => new Promise((r) => { late = r; }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, text: "from Vega" })] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  const [a, b] = Array.from($("#ib-convlist").children).map((li) => li.children[0]);
+  const first = a.click();
+  await b.click();
+  await settle();
+  late(thread());
+  await first;
+  await settle();
+  assert.equal($("#ib-with").textContent, "Vega");
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+});
+
+test("when the header hears of a new message, the open conversation is read again", async () => {
+  const f = routes(base({ "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [msg({ id: 60, text: "new" })] }) }));
+  const { $, win } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  const reads = keys(f).filter((k) => k === "GET /api/me/inbox").length;
+  await win.send("foundation:inbox", { messages: 0, latest: 12 });
+  await win.send("foundation:inbox", { messages: 0, latest: 12 });
+  await settle();
+  assert.ok(!keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"), "nothing new: nothing read");
+  assert.equal(keys(f).filter((k) => k === "GET /api/me/inbox").length, reads);
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await settle();
+  assert.ok(keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"));
+  assert.deepEqual(texts($("#ib-msglist")), ["new2 h ago"]);
+});
+
+test("when the header hears of a new note, the lists are read again", async () => {
+  const f = routes(base());
+  const { win } = await openInbox(mount, f);
+  const reads = () => keys(f).filter((k) => k === "GET /api/me/inbox").length;
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  const was = reads();
+  await win.send("foundation:inbox", { messages: 1, latest: 13 });
+  await settle();
+  assert.equal(reads(), was + 1);
+});
+
+test("the message box and the To box suggest names", async () => {
+  const f = routes(base({ "GET /api/names?q=Ve": [200, { names: ["Vega"] }] }));
+  const { $ } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  await $("#ib-to-name").type_("Ve");
+  await settle();
+  assert.ok(keys(f).includes("GET /api/names?q=Ve"));
+});

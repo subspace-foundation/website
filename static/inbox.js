@@ -1,0 +1,390 @@
+// Your inbox (/inbox/): direct messages between your pilot names and other pilots, and notes from
+// the walls (messages on your wall, replies in your threads, @mentions of your names). Ported
+// from the Dare zone's inbox page, on the site service's inbox routes (site-service docs/api.md
+// "Inbox"). #notes opens the notes; ?to=<name> starts a conversation with that pilot.
+//
+// A conversation joins one of the account's pilot names and one of theirs: it says which of the
+// account's names ("as") when the account holds more than one, and every message sent from it
+// sends that name, so the service never has to guess. A pilot who has let their name go stays in
+// the list, unlinked, and takes no new messages. Everything pilots wrote is set as text.
+
+import { api, messageFor, signInHref } from "./account.js";
+import { attachMentions, pilotHref } from "./mentions.js";
+
+/** What a note says happened. */
+export const SAID = Object.freeze({
+  reply: "replied in your thread",
+  mention: "mentioned you",
+  wall: "wrote on your wall",
+});
+
+/** How long ago, in words, from Unix seconds: "just now", "5 min ago", "3 h ago", or the date. */
+export function agoWords(unix, now = Date.now()) {
+  const s = Math.max(0, now / 1000 - unix);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = new Date(unix * 1000);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** The link a note opens: the message on the wall it was left on. */
+export const noteHref = (n) => `${pilotHref(n.wall)}#post-${n.id}`;
+
+/** The query that opens a conversation: by one of its messages, or by the other name and the
+    account's own. */
+export function threadPath(by, before) {
+  const q = new URLSearchParams();
+  if (by.message) q.set("message", String(by.message));
+  else {
+    q.set("with", by.with);
+    if (by.as) q.set("as", by.as);
+  }
+  if (before) q.set("before", String(before));
+  return `/api/me/messages?${q}`;
+}
+
+const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+
+export function mount(doc = document, env = {}) {
+  const root = doc.querySelector("[data-inbox]");
+  if (!root) return null;
+  const fetchImpl = env.fetch || globalThis.fetch.bind(globalThis);
+  const loc = env.location || globalThis.location;
+  const win = env.window || globalThis;
+  const hist = env.history || globalThis.history;
+  const now = env.now || (() => Date.now());
+  const call = (path, init) => api(path, init, fetchImpl);
+  const $ = (s) => root.querySelector(s);
+  const el = (tag, cls, text) => {
+    const e = doc.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const bdi = (text) => el("bdi", "", text);
+  const say = (text, kind = "err") => { const m = $("#ib-msg"); m.textContent = text || ""; m.dataset.kind = text ? kind : ""; };
+  const setCount = (node, n) => { node.hidden = !n; node.textContent = n ? String(n) : ""; };
+
+  let myNames = [];
+  let data = null;
+  /** The open conversation: { with, as, linked, oldest }, or null. */
+  let open = null;
+  let openTicket = 0;
+  let loadTicket = 0;
+  let sending = false;
+  let reading = false;
+
+  const signedOut = () => {
+    $("#ib-page").hidden = true;
+    $("#ib-signin-link").href = signInHref(loc.href);
+    $("#ib-signin").hidden = false;
+    $("#ib-state").textContent = "";
+  };
+  const isMine = (name) => myNames.some((n) => same(n, name));
+  const tell = () => { try { win.foundationCheckInbox?.(); } catch { /* the header may be missing */ } };
+
+  /* ------------------------------------------------------------------ tabs */
+
+  const tabs = () => Array.from(root.querySelectorAll(".ib-tab"));
+  function showTab(name, focus = false) {
+    for (const b of tabs()) {
+      const on = b.dataset.tab === name;
+      b.setAttribute("aria-selected", String(on));
+      b.setAttribute("tabindex", on ? "0" : "-1");
+      if (on && focus) b.focus();
+    }
+    $("#ib-messages").hidden = name !== "messages";
+    $("#ib-notes").hidden = name !== "notes";
+    try { hist?.replaceState?.(null, "", `${loc.pathname}${loc.search || ""}#${name}`); } catch { /* sandboxed */ }
+    if (name === "notes") void readNotes();
+  }
+  const current = () => (tabs().find((b) => b.getAttribute("aria-selected") === "true") || {}).dataset?.tab;
+  for (const b of tabs()) {
+    b.addEventListener("click", () => showTab(b.dataset.tab));
+    // the tabs are one stop: arrows move between them
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      showTab(current() === "messages" ? "notes" : "messages", true);
+    });
+  }
+
+  /* ------------------------------------------------------------------ notes */
+
+  function noteLine(n) {
+    const li = el("li", "ib-note" + (n.read ? "" : " unread"));
+    const a = el("a", "ib-note-link");
+    a.href = noteHref(n);
+    const head = el("span", "ib-note-head");
+    const who = el("b");
+    who.append(bdi(n.actor));
+    head.append(who, ` ${SAID[n.kind] || "wrote"}`);
+    if (n.kind !== "wall") {
+      if (isMine(n.wall)) head.append(" on your wall");
+      else head.append(" on ", bdi(n.wall), "'s wall");
+    }
+    if (myNames.length > 1) {
+      const to = el("span", "ib-to-name", " · to ");
+      to.append(bdi(n.to));
+      head.append(to);
+    }
+    const t = el("time", "ib-time", agoWords(n.created_at, now()));
+    t.setAttribute("datetime", new Date(n.created_at * 1000).toISOString());
+    const text = el("p", "ib-note-text", n.text);
+    text.setAttribute("dir", "auto");
+    a.append(head, t, text);
+    li.append(a);
+    return li;
+  }
+
+  async function readNotes() {
+    if (!data || !data.counts.notes || reading) return;
+    reading = true;
+    const upto = data.counts.latest;
+    const r = await call("/api/me/inbox/read", { method: "POST", body: { upto } });
+    reading = false;
+    if (r.status === 401) return signedOut();
+    if (!r.ok || !r.data) return;
+    data.counts = { ...data.counts, ...r.data };
+    setCount($("#ib-notecount"), data.counts.notes);
+    tell();
+  }
+
+  /* ---------------------------------------------------------- conversations */
+
+  function convLine(c) {
+    const li = el("li");
+    const isOpen = open && same(open.with, c.with) && same(open.as, c.as) && open.linked === c.linked;
+    const b = el("button", "ib-conv" + (c.unread ? " unread" : "") + (isOpen ? " current" : ""));
+    b.type = "button";
+    b.dataset.id = String(c.id);
+    if (isOpen) b.setAttribute("aria-current", "true");
+    const top = el("span", "ib-conv-top");
+    const who = el("b", "ib-conv-with");
+    who.append(bdi(c.with));
+    top.append(who);
+    if (!c.linked) top.append(el("span", "ib-dim", " (name let go)"));
+    if (myNames.length > 1) {
+      const as = el("span", "ib-dim", " as ");
+      as.append(bdi(c.as));
+      top.append(as);
+    }
+    top.append(el("time", "ib-time", agoWords(c.at, now())));
+    const last = el("span", "ib-conv-last", (c.from_me ? "You: " : "") + c.last);
+    last.setAttribute("dir", "auto");
+    b.append(top, last);
+    if (c.unread) b.append(el("span", "ib-count", String(c.unread)));
+    b.addEventListener("click", () => void openThread({ message: c.id }));
+    li.append(b);
+    return li;
+  }
+
+  function render() {
+    setCount($("#ib-notecount"), data.counts.notes);
+    setCount($("#ib-msgcount"), data.counts.messages);
+    $("#ib-notelist").replaceChildren(...data.notes.map(noteLine));
+    $("#ib-notenone").hidden = data.notes.length > 0;
+    $("#ib-convlist").replaceChildren(...data.conversations.map(convLine));
+    $("#ib-convnone").hidden = data.conversations.length > 0;
+  }
+
+  /** Reads the inbox again and shows it; a read that is overtaken by a later one is dropped. */
+  async function refresh() {
+    const mine = ++loadTicket;
+    const r = await call("/api/me/inbox");
+    if (mine !== loadTicket) return false;
+    if (r.status === 401) { signedOut(); return false; }
+    if (!r.ok || !r.data) return false;
+    data = r.data;
+    render();
+    if (current() === "notes") void readNotes();
+    return true;
+  }
+
+  function msgLine(m) {
+    const li = el("li", "ib-dm" + (m.mine ? " mine" : ""));
+    li.dataset.id = String(m.id);
+    const p = el("p", "ib-dm-text", m.text);
+    p.setAttribute("dir", "auto");
+    const t = el("time", "ib-time", agoWords(m.created_at, now()));
+    t.setAttribute("datetime", new Date(m.created_at * 1000).toISOString());
+    li.append(p, t);
+    return li;
+  }
+
+  /** Shows the conversation `by` (see threadPath); `older` adds the page before the oldest shown. */
+  async function openThread(by, { older = false, quiet = false } = {}) {
+    const mine = ++openTicket;
+    const r = await call(threadPath(by, older ? open && open.oldest : null));
+    if (mine !== openTicket) return;
+    if (r.status === 401) return signedOut();
+    if (!r.ok || !r.data) { say(messageFor(r)); return; }
+    const t = r.data;
+    const list = $("#ib-msglist");
+    const items = (t.messages || []).map(msgLine);
+    if (older) {
+      // before the oldest shown, in their own order
+      const first = list.children[0] || null;
+      for (const it of items) list.insertBefore(it, first);
+    } else {
+      open = { with: t.with, as: t.as, linked: t.linked, oldest: null };
+      list.replaceChildren(...items);
+      $("#ib-to").hidden = true;
+      $("#ib-with").replaceChildren(bdi(t.with));
+      const prof = $("#ib-profile");
+      prof.hidden = !t.linked;
+      prof.href = pilotHref(t.with);
+      const asNote = $("#ib-as-note");
+      asNote.hidden = myNames.length < 2;
+      asNote.replaceChildren("You write as ", bdi(t.as), ".");
+      $("#ib-compose").hidden = !t.linked;
+      const gone = $("#ib-gone");
+      gone.hidden = t.linked;
+      gone.replaceChildren(bdi(t.with), " has let this name go. The conversation stays here, but it takes no new messages.");
+      $("#ib-empty").hidden = items.length > 0;
+      $("#ib-empty").replaceChildren("No messages with ", bdi(t.with), " yet. Say hello.");
+      if (!quiet) {
+        say("");
+        if (t.linked) $("#ib-text").focus(); else $("#ib-with").focus();
+      }
+    }
+    if (t.messages && t.messages.length) open.oldest = t.messages[0].id;
+    $("#ib-older").hidden = !t.more;
+    if (!older) list.scrollTop = list.scrollHeight || 0;
+    // its messages are read now
+    void refresh().then(tell);
+  }
+
+  async function send(e) {
+    e?.preventDefault?.();
+    if (!open || !open.linked || sending) return;
+    const text = $("#ib-text").value.trim();
+    if (!text) { say("Write something first."); $("#ib-text").focus(); return; }
+    sending = true;
+    $("#ib-send").disabled = true;
+    const r = await call("/api/me/messages", { method: "POST", body: { to: open.with, as: open.as, text } });
+    sending = false;
+    $("#ib-send").disabled = false;
+    if (r.status === 401) return signedOut();
+    if (!r.ok || !r.data || !r.data.sent) { say(messageFor(r)); $("#ib-msg").focus(); return; }
+    // what was typed while it went stays in the box
+    if ($("#ib-text").value.trim() === text) $("#ib-text").value = "";
+    say("");
+    $("#ib-empty").hidden = true;
+    const list = $("#ib-msglist");
+    list.append(msgLine(r.data.sent));
+    list.scrollTop = list.scrollHeight || 0;
+    $("#ib-text").focus();
+    void refresh();
+  }
+
+  /* ------------------------------------------------------------ new message */
+
+  function fillAs() {
+    const sel = $("#ib-as");
+    const keep = sel.value;
+    const opts = [["", "Choose a name"], ...myNames.map((n) => [n, n])].map(([v, label]) => {
+      const o = el("option", "", label);
+      o.value = v;
+      return o;
+    });
+    sel.replaceChildren(...opts);
+    sel.value = myNames.some((n) => n === keep) ? keep : "";
+    $("#ib-as-wrap").hidden = myNames.length < 2;
+  }
+
+  function newMessage(to = "") {
+    ++openTicket;
+    open = null;
+    $("#ib-msglist").replaceChildren();
+    $("#ib-compose").hidden = true;
+    $("#ib-older").hidden = true;
+    $("#ib-profile").hidden = true;
+    $("#ib-gone").hidden = true;
+    $("#ib-as-note").hidden = true;
+    $("#ib-with").replaceChildren("New message");
+    $("#ib-empty").hidden = true;
+    fillAs();
+    $("#ib-to").hidden = false;
+    $("#ib-to-name").value = to;
+    say("");
+    for (const b of Array.from(root.querySelectorAll(".ib-conv"))) {
+      b.className = b.className.replace(/\s*\bcurrent\b/g, "");
+      b.removeAttribute?.("aria-current");
+    }
+    if (to && myNames.length > 1) $("#ib-as").focus(); else $("#ib-to-name").focus();
+  }
+
+  function openNamed(e) {
+    e?.preventDefault?.();
+    const name = $("#ib-to-name").value.trim();
+    if (!name) { say("Type the pilot name to write to."); $("#ib-to-name").focus(); return; }
+    let as = myNames[0];
+    if (myNames.length > 1) {
+      as = $("#ib-as").value;
+      if (!as) { say("Choose which of your names to write as."); $("#ib-as").focus(); return; }
+    }
+    return openThread({ with: name, as });
+  }
+
+  /* ------------------------------------------------------------------- load */
+
+  async function load() {
+    const [me, first] = await Promise.all([call("/api/me"), call("/api/me/inbox")]);
+    if (me.status === 401 || first.status === 401) return signedOut();
+    if (!me.ok || !first.ok || !first.data) {
+      $("#ib-state").textContent = messageFor(me.ok ? first : me);
+      return;
+    }
+    myNames = Array.isArray(me.data && me.data.names)
+      ? me.data.names.map((n) => n && n.name).filter((n) => typeof n === "string" && n) : [];
+    data = first.data;
+    $("#ib-state").textContent = "";
+    $("#ib-page").hidden = false;
+    render();
+    showTab(loc.hash === "#notes" ? "notes" : "messages");
+    // ?to=<name>: the new-message form with the name in; with one name of its own the
+    // conversation opens at once (and the form stays, with the reason, if it can't)
+    const to = (new URLSearchParams(loc.search || "").get("to") || "").trim();
+    if (to) {
+      newMessage(to);
+      if (myNames.length === 1) await openNamed();
+    }
+  }
+
+  // name suggestions after "@" in a message, and for the name in "To"
+  attachMentions(doc, $("#ib-text"), { fetch: fetchImpl });
+  attachMentions(doc, $("#ib-to-name"), { fetch: fetchImpl, at: false });
+  $("#ib-compose").addEventListener("submit", send);
+  $("#ib-text").addEventListener("keydown", (e) => {
+    // Enter in an open list of names picks one (the list's own listener, added first, marks the
+    // event handled); Ctrl or Cmd+Enter closes the list and sends as typed
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.defaultPrevented) return;
+    e.preventDefault();
+    void send();
+  });
+  $("#ib-new").addEventListener("click", () => newMessage());
+  $("#ib-to").addEventListener("submit", openNamed);
+  $("#ib-older").addEventListener("click", () => {
+    if (open) void openThread(open.linked ? { with: open.with, as: open.as } : { message: open.oldest }, { older: true });
+  });
+
+  // The header checks the inbox every half minute; when something new has come, bring the lists
+  // (and the open conversation) up to date.
+  let lastMsgs = null, lastNote = null;
+  win.addEventListener?.("foundation:inbox", (e) => {
+    const d = (e && e.detail) || {};
+    const msgs = Number(d.messages) || 0, note = Number(d.latest) || 0;
+    const more = (lastMsgs !== null && msgs > lastMsgs) || (lastNote !== null && note > lastNote);
+    lastMsgs = msgs;
+    lastNote = note;
+    if (!more || !data) return;
+    if (open && open.linked && msgs) void openThread({ with: open.with, as: open.as }, { quiet: true });
+    else void refresh();
+  });
+
+  const ready = load();
+  return { ready, refresh, openThread, newMessage, showTab };
+}

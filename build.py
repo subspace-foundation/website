@@ -3138,6 +3138,9 @@ ACCOUNT_PAGES = (
     ("pilot", "pilot.html", "Pilot"),
     # Signed in: the account's friends and requests, from /api/me/friends (static/friends.js).
     ("friends", "friends.html", "Friends"),
+    # Signed in: the account's direct messages and its notes from the walls, from /api/me/inbox and
+    # /api/me/messages (static/inbox.js).
+    ("inbox", "inbox.html", "Inbox"),
 )
 # What an account page says when scripts are off (or its module failed to load): the forms talk
 # to the account service from the browser, so without a script there is nothing they can do.
@@ -3153,7 +3156,10 @@ PAGE_NOJS = {"arenas": ('<p class="acct-nojs notice">This page needs JavaScript:
                        'site and reload the page.</p>'),
              "friends": ('<p class="acct-nojs notice">This page needs JavaScript: it reads your friends '
                          'and requests from the site in your browser. Turn JavaScript on for this site '
-                         'and reload the page.</p>')}
+                         'and reload the page.</p>'),
+             "inbox": ('<p class="acct-nojs notice">This page needs JavaScript: it reads your messages '
+                       'and notes from the site in your browser. Turn JavaScript on for this site '
+                       'and reload the page.</p>')}
 
 
 # The admin pages: (page, title). Their text is in admin-pages/<page>.html, which the site service
@@ -3197,6 +3203,10 @@ def render(template: str, title: str, active: str, body: str, home: bool = False
     nav.append(f'<a class="gh" href="{ORG}">GitHub</a>')
     on_acct = active.startswith(("/sign-in/", "/sign-up/", "/settings/", "/zones/", "/my-arenas/", "/armory/", "/friends/")) and active != WORMHOLE_PAGE
     cur = ' aria-current="page"' if on_acct else ""
+    # The inbox key: hidden until static/inbox-head.js hears the pilot is signed in, then the unread
+    # count; on the inbox page it is the current page (the account key is not).
+    icur = ' aria-current="page"' if active.startswith("/inbox/") else ""
+    nav.append(INBOX_KEY.format(cur=icur))
     nav.append(f'<a class="btn btn-secondary btn-sm acct-key" href="/sign-in/"{cur}>Sign in</a>')
     nav.append(ACCOUNT_MENU)
     page = Template((ROOT / "templates" / template).read_text("utf-8")).substitute(body=body, org=ORG, **extra)
@@ -3215,10 +3225,14 @@ ACCOUNT_MENU = ('<div class="acct-menu" id="acct-menu" hidden>'
                 '<a href="/my-arenas/">My arenas</a>'
                 '<a href="/zones/">My zones</a>'
                 '<a href="/armory/">My Armory</a>'
+                '<a href="/inbox/">Inbox</a>'
                 '<a href="/friends/">Friends</a>'
                 '<a href="/settings/">Account</a>'
                 '<button type="button" class="acct-out">Sign out</button>'
                 '<p class="acct-menu-msg" role="status"></p></div>')
+INBOX_KEY = ('<a class="inbox-key" href="/inbox/" aria-label="Inbox" title="Inbox: messages, replies and mentions"{cur} hidden>'
+             '<span class="inbox-icon" aria-hidden="true"></span>'
+             '<span class="inbox-badge" aria-hidden="true" hidden></span></a>')
 PREVIEW_SOUND_SCRIPT = '<script type="module" src="/static/preview-sound.js"></script>\n'
 
 

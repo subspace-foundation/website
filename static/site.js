@@ -156,7 +156,13 @@
   // pages it also runs the page; if it cannot load, the page says what the no-script version says.
   if (acctKey || $("[data-acct]")) {
     import("/static/account.js").then((m) => {
-      m.refreshKey(document);
+      // The inbox key (static/inbox-head.js): its unread count and pop-ups, once the service says
+      // who is signed in. Signed out, or without the module, the key stays hidden.
+      const keyState = m.refreshKey(document);
+      keyState.then((state) => {
+        if (state !== "in" || !$(".inbox-key")) return;
+        import("/static/inbox-head.js").then((h) => h.mount(document, { who: m.rememberedPilot() })).catch(() => {});
+      });
       if ($("[data-acct]")) m.mount(document);
     }).catch(() => { if ($("[data-acct]")) document.documentElement.classList.add("acct-off"); });
   }
@@ -183,6 +189,11 @@
   // Your friends (/friends/): friends and requests, from /api/me/friends.
   if ($("[data-friends]")) {
     import("/static/friends.js").then((m) => m.mount(document))
+      .catch(() => document.documentElement.classList.add("acct-off"));
+  }
+  // Your inbox (/inbox/): messages and notes, from /api/me/inbox and /api/me/messages.
+  if ($("[data-inbox]")) {
+    import("/static/inbox.js").then((m) => m.mount(document))
       .catch(() => document.documentElement.classList.add("acct-off"));
   }
   // A featured zone's page (/zones/wormhole/): its open arenas, from the arena directory.

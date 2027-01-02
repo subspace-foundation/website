@@ -1,0 +1,64 @@
+<link rel="stylesheet" href="/static/inbox.css">
+<div class="wrap acct ib" data-inbox>
+  <header class="acct-head">
+    <p class="eyebrow">Your inbox</p>
+    <h1 class="h1">Inbox</h1>
+    <p class="lead">Messages between your pilot names and other pilots, and notes from the walls: messages on your wall, replies in your threads and @mentions of your names. Each conversation joins one of your names and one of theirs; your other names stay unlinked.</p>
+    $nojs
+    <p class="acct-state acct-live" id="ib-state" role="status">Loading…</p>
+  </header>
+
+  <div class="acct-live ib-signin" id="ib-signin" hidden>
+    <p class="lead">Sign in to read your messages and notes.</p>
+    <div class="acts"><a class="btn btn-primary" id="ib-signin-link" href="/sign-in/">Sign in</a></div>
+  </div>
+
+  <div class="acct-live ib-page" id="ib-page" hidden>
+    <div class="ib-tabs" role="tablist" aria-label="Inbox">
+      <button type="button" class="ib-tab" role="tab" id="ib-tab-messages" data-tab="messages" aria-selected="true" aria-controls="ib-messages">Messages <span class="ib-count" id="ib-msgcount" hidden></span></button>
+      <button type="button" class="ib-tab" role="tab" id="ib-tab-notes" data-tab="notes" aria-selected="false" aria-controls="ib-notes" tabindex="-1">Notes <span class="ib-count" id="ib-notecount" hidden></span></button>
+    </div>
+
+    <section class="ib-msgs" id="ib-messages" role="tabpanel" aria-labelledby="ib-tab-messages">
+      <div class="ib-convs">
+        <div class="sec-head"><h2 class="h2">Conversations</h2><button type="button" class="btn btn-secondary btn-sm" id="ib-new">New message</button></div>
+        <ul class="ib-convlist" id="ib-convlist"></ul>
+        <p class="hint" id="ib-convnone" hidden>No messages yet. Start one with New message.</p>
+      </div>
+
+      <div class="ib-thread" id="ib-thread">
+        <div class="ib-threadhead">
+          <h2 class="h2" id="ib-with" tabindex="-1">Pick a conversation</h2>
+          <a class="ib-profile" id="ib-profile" hidden>Profile</a>
+        </div>
+        <p class="hint ib-as-note" id="ib-as-note" hidden></p>
+        <form class="acct-form ib-to" id="ib-to" novalidate hidden>
+          <div class="field">
+            <label for="ib-to-name">To</label>
+            <input id="ib-to-name" name="to" autocomplete="off" spellcheck="false" maxlength="19" placeholder="Pilot name" dir="auto">
+          </div>
+          <div class="field" id="ib-as-wrap" hidden>
+            <label for="ib-as">As</label>
+            <span class="select-wrap"><select class="select" id="ib-as" name="as"></select></span>
+          </div>
+          <div class="acts"><button class="btn btn-primary" type="submit" id="ib-open">Open</button></div>
+        </form>
+        <p class="hint" id="ib-empty">Your conversation shows here.</p>
+        <button type="button" class="btn btn-secondary btn-sm ib-older" id="ib-older" hidden>Older messages</button>
+        <ol class="ib-msglist" id="ib-msglist"></ol>
+        <p class="hint" id="ib-gone" hidden></p>
+        <form class="ib-compose" id="ib-compose" novalidate hidden>
+          <label class="sr-only" for="ib-text">Your message</label>
+          <div class="ib-field"><textarea id="ib-text" name="text" rows="3" maxlength="1000" dir="auto" placeholder="Write a message (Enter sends, Shift+Enter for a new line)"></textarea></div>
+          <div class="acts"><button class="btn btn-primary" type="submit" id="ib-send">Send</button></div>
+        </form>
+        <p class="formmsg ib-msg" id="ib-msg" role="status" tabindex="-1"></p>
+      </div>
+    </section>
+
+    <section class="ib-notes" id="ib-notes" role="tabpanel" aria-labelledby="ib-tab-notes" hidden>
+      <ul class="ib-notelist" id="ib-notelist"></ul>
+      <p class="hint" id="ib-notenone" hidden>Nothing yet. When someone writes on your wall, replies in your threads or @mentions one of your names, it shows here.</p>
+    </section>
+  </div>
+</div>
