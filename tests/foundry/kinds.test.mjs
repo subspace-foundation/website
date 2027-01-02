@@ -4,7 +4,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
-import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS, ALL_VIEW, pilotOf, hasCard, searchWords, searchProblem, sortOf } from "../../static/foundry.js";
+import { mount, SHEET_LABELS, sheetLabel, groupParam, valueOfGroup, filtersOf, searchOf, sheetOf, viewOf, groupPage, GRAPHIC_GROUPS, ALL_VIEW, pilotOf, hasCard, searchWords, searchProblem, sortOf, asciiLower } from "../../static/foundry.js";
 import { foundry } from "../../static/armory-api.js";
 import { SPRITES, layoutOf, framePlan, frameAt, fitFrame, keyBlack, showIcon, play, stop, iconOf, FRAME_MS } from "../../static/sprites.js";
 import { SHEETS } from "../../static/sheet-preview.js";
@@ -198,7 +198,7 @@ function page() {
 }
 
 /** Mounts the page on a stub service whose graphics are `items` (one page), at address `search`. */
-async function open(items, { search = "", hash = "", next = null, listFails = null, signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode, pilots = null } = {}) {
+async function open(items, { search = "", hash = "", next = null, listFails = null, signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode, pilots = null, pilotsFail = 0, hold = null } = {}) {
   const { doc, root, draws, zoom } = page();
   const calls = [];
   const fetch = async (path, init = {}) => {
@@ -207,7 +207,7 @@ async function open(items, { search = "", hash = "", next = null, listFails = nu
     if (path === "/features/features.json") return answer(200, { features: [] });
     if (path === "/api/me") return signedIn ? answer(200, { id: 1, names: [{ name: "Nova" }] }) : answer(401, { error: { code: "not_signed_in", message: "" } });
     if (path === "/api/me/zones") return answer(200, { zones: [] });
-    if (path === "/api/foundry/pilots" && pilots) return answer(200, { pilots });
+    if (path === "/api/foundry/pilots" && pilots) return pilotsFail-- > 0 ? answer(503, { error: { code: "unavailable", message: "" } }) : answer(200, { pilots });
     if (path === "/api/foundry" || path.startsWith("/api/foundry?")) {
       // graphics for ?kind=graphic, or for every kind (none given); ?made_by= keeps one pilot's
       const q = new URLSearchParams(path.split("?")[1] || "");
@@ -215,6 +215,7 @@ async function open(items, { search = "", hash = "", next = null, listFails = nu
       // ?q=: each word starts a word of the name or the maker's; ?sort=kept: most kept (`kept`) first
       const starts = (w) => (x) => `${x.name} ${x.made_by}`.toLowerCase().split(/[^a-z0-9]+/).some((v) => v.startsWith(w.toLowerCase()));
       const found = (x) => (q.get("q") || "").split(" ").filter(Boolean).every((w) => starts(w)(x));
+      if (hold) await hold(q);
       // listFails(q): that listing answers 503, a read that fails
       if (listFails && listFails(q)) return answer(503, { error: { code: "unavailable", message: "" } });
       let shown = q.get("kind") === "graphic" || !q.has("kind") ? items.filter(mine).filter(found) : [];
@@ -632,6 +633,8 @@ test("a search is read as the service reads it: words at anything but a letter, 
   assert.deepEqual(searchWords("duel DUEL Duel"), ["duel"], "once, ASCII case aside");
   assert.deepEqual(searchWords("Ame\u0301lie 100%_x"), ["Ame\u0301lie", "100", "x"], "an accent stays; % and _ part words");
   assert.deepEqual(searchWords(""), []);
+  assert.deepEqual(searchWords("Éclair éclair ÉCLAIR"), ["Éclair", "éclair"], "as the service: É and é differ, only A to Z's case is aside");
+  assert.equal(asciiLower("ÉcLair"), "Éclair");
   assert.equal(searchProblem("a b c d e f g h"), "");
   assert.equal(searchProblem("a b c d e f g h i"), "Search for 8 words at most.");
   assert.equal(searchProblem("a a a a a a a a a"), "", "the same word nine times is one word");
@@ -739,27 +742,57 @@ test("a linked address opens with its search in the box and its order picked", a
   assert.equal(p.location.search, "?group=graphics&q=ice&sort=kept", "nothing to put right");
 });
 
-test("a pilot picked from the menu shows only their work, as ?by= does; Everyone shows everyone's game modes again", async () => {
-  const p = await open(SHARED(), { pilots: PILOTS });
+test("a pilot picked from the menu shows all their work, as ?by= does; Everyone goes back to the Category the pick left", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics", pilots: PILOTS });
   const pilot = p.root.querySelector("#fd-pilot");
   pilot.value = "Vega";
   await pilot.fire("change");
   await settle();
-  assert.ok(p.calls.includes("/api/foundry?kind=mode&made_by=Vega"), "the Category shown stays");
-  assert.equal(p.location.search, "?by=Vega&group=mode");
+  assert.ok(p.calls.includes("/api/foundry?made_by=Vega"), "every kind, only Vega's");
+  assert.equal(p.root.querySelector("#fd-kind").value, ALL_VIEW);
+  assert.equal(p.location.search, "?by=Vega");
   assert.equal(p.root.querySelector("#fd-byline").hidden, false);
-  // Everything, then Everyone: the Category an address without a pilot names
-  const kind = p.root.querySelector("#fd-kind");
-  kind.value = ALL_VIEW;
-  await kind.fire("change");
-  await settle();
   assert.deepEqual(p.names(), ["Ice ship"]);
+  // another pilot: still Everything, and Everyone still goes back to All graphics
+  pilot.value = "Lyra";
+  await pilot.fire("change");
+  await settle();
+  assert.equal(p.location.search, "?by=Lyra");
   pilot.value = "";
   await pilot.fire("change");
   await settle();
   assert.equal(p.root.querySelector("#fd-byline").hidden, true);
-  assert.equal(p.root.querySelector("#fd-kind").value, "mode");
-  assert.equal(p.location.search, "");
+  assert.equal(p.root.querySelector("#fd-kind").value, "graphic");
+  assert.equal(p.location.search, "?group=graphics");
+  assert.deepEqual(p.names(), ["Ice duel", "Fire", "Ice ship"]);
+});
+
+test("Everyone keeps Everything picked itself, and a Category picked after a pilot", async () => {
+  const p = await open(SHARED(), { search: "?group=all", pilots: PILOTS });
+  const pilot = p.root.querySelector("#fd-pilot");
+  pilot.value = "Vega";
+  await pilot.fire("change");
+  await settle();
+  pilot.value = "";
+  await pilot.fire("change");
+  await settle();
+  assert.equal(p.root.querySelector("#fd-kind").value, ALL_VIEW);
+  assert.equal(p.location.search, "?group=all");
+  // a pick, then Maps: Everyone stays on Maps
+  const q = await open(SHARED(), { pilots: PILOTS });
+  const qp = q.root.querySelector("#fd-pilot");
+  qp.value = "Vega";
+  await qp.fire("change");
+  await settle();
+  const kind = q.root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle();
+  qp.value = "";
+  await qp.fire("change");
+  await settle();
+  assert.equal(kind.value, "map");
+  assert.equal(q.location.search, "?group=map");
 });
 
 test("a pilot the menu doesn't list (named in the address) is still picked in it", async () => {
@@ -767,6 +800,11 @@ test("a pilot the menu doesn't list (named in the address) is still picked in it
   const pilot = p.root.querySelector("#fd-pilot");
   assert.equal(pilot.value, "Orion");
   assert.deepEqual(options(pilot).at(-1), ["Orion", "Orion"]);
+  // Everyone: Orion isn't shown, so the menu doesn't keep him
+  pilot.value = "";
+  await pilot.fire("change");
+  await settle();
+  assert.deepEqual(options(pilot), [["", "Everyone"], ["Lyra", "Lyra (2)"], ["Vega", "Vega (1)"]]);
   // and a listed one in other letters is that one, not another
   const q = await open(SHARED(), { search: "?by=lyra", pilots: PILOTS });
   assert.equal(q.root.querySelector("#fd-pilot").value, "Lyra");
@@ -782,12 +820,107 @@ test("a group's pages are searched and sorted too, and name effects have no sear
 });
 
 test("a search read that fails keeps the search shown before it, in the box and the address", async () => {
-  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS, listFails: (q) => q.get("q") === "fire" });
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS, listFails: (q) => q.get("q") === "fire" || q.get("sort") === "kept" });
   const box = p.root.querySelector("#fd-q");
+  box.focus(); // Enter in the box: it keeps focus
   box.value = "fire";
   await p.root.querySelector("#fd-search").fire("submit");
   await settle();
   assert.deepEqual(p.names(), ["Ice duel", "Ice ship"]);
-  assert.equal(box.value, "ice");
+  assert.equal(p.root.doc.activeElement, box);
+  assert.equal(box.value, "ice", "the search shown, put back though the box has focus");
+  // an order change that fails leaves words typed and not searched for
+  box.value = "half typed";
+  const sort = p.root.querySelector("#fd-sort");
+  sort.value = "kept";
+  await sort.fire("change");
+  await settle();
+  assert.equal(sort.value, "new", "the order shown, put back");
+  assert.equal(box.value, "half typed");
   assert.equal(p.location.search, "?group=graphics&q=ice");
+});
+
+test("words typed and not searched for stay through an order, Category or pilot change", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS });
+  const box = p.root.querySelector("#fd-q");
+  box.value = "half typed";
+  const sort = p.root.querySelector("#fd-sort");
+  sort.value = "kept";
+  await sort.fire("change");
+  await settle();
+  assert.ok(p.calls.includes("/api/foundry?kind=graphic&q=ice&sort=kept"), "the search shown goes on");
+  assert.equal(box.value, "half typed");
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "graphic:weapons";
+  await kind.fire("change");
+  await settle();
+  const pilot = p.root.querySelector("#fd-pilot");
+  pilot.value = "Lyra";
+  await pilot.fire("change");
+  await settle();
+  assert.equal(box.value, "half typed");
+  assert.equal(p.location.search, "?by=Lyra&q=ice&sort=kept");
+});
+
+test("the box emptied (its clear button) lists everything again", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS });
+  const box = p.root.querySelector("#fd-q");
+  await box.type_("");
+  await settle();
+  assert.deepEqual(p.names(), ["Ice duel", "Fire", "Ice ship"]);
+  assert.equal(p.location.search, "?group=graphics");
+  // typing, or emptying a box with no search shown, reads nothing
+  const before = p.calls.length;
+  await box.type_("ic");
+  await box.type_("");
+  await settle();
+  assert.equal(p.calls.length, before);
+});
+
+test("a pilots list that can't be read (not a 404) keeps the row and the address's search, says so, and is read again with the next search", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice&sort=kept", pilots: PILOTS, pilotsFail: 2 });
+  assert.equal(p.root.querySelector("#fd-find").hidden, false);
+  assert.ok(p.calls.includes("/api/foundry?kind=graphic&q=ice&sort=kept"));
+  assert.equal(p.location.search, "?group=graphics&q=ice&sort=kept");
+  assert.match(p.root.querySelector("#fd-msg")._text, /^The Pilot menu couldn't be filled\. .* It is tried again with your next search or pick\.$/);
+  assert.deepEqual(options(p.root.querySelector("#fd-pilot")), [["", "Everyone"]]);
+  // the next order change reads it again; it fails again, and says so
+  const sort = p.root.querySelector("#fd-sort");
+  sort.value = "new";
+  await sort.fire("change");
+  await settle();
+  assert.equal(p.calls.filter((c) => c === "/api/foundry/pilots").length, 2);
+  assert.match(p.root.querySelector("#fd-msg")._text, /^The Pilot menu couldn't be filled/);
+  // the next search: read, and the menu filled
+  p.root.querySelector("#fd-q").value = "fire";
+  await p.root.querySelector("#fd-search").fire("submit");
+  await settle();
+  assert.equal(p.calls.filter((c) => c === "/api/foundry/pilots").length, 3);
+  assert.deepEqual(options(p.root.querySelector("#fd-pilot")), [["", "Everyone"], ["Lyra", "Lyra (2)"], ["Vega", "Vega (1)"]]);
+  assert.deepEqual(p.names(), ["Fire"]);
+  // read once, it isn't read again
+  sort.value = "kept";
+  await sort.fire("change");
+  await settle();
+  assert.equal(p.calls.filter((c) => c === "/api/foundry/pilots").length, 3);
+});
+
+test("a Category changed while a search is read builds on that search: both are shown, in the list and the address", async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const p = await open(SHARED(), { search: "?group=graphics", pilots: PILOTS, hold: (q) => (q.get("q") === "ice" ? held : null) });
+  p.root.querySelector("#fd-q").value = "ice";
+  await p.root.querySelector("#fd-search").fire("submit");
+  await settle();
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "graphic:weapons";
+  await kind.fire("change");
+  await settle();
+  release();
+  await settle();
+  assert.ok(p.calls.filter((c) => c === "/api/foundry?kind=graphic&q=ice").length >= 2, "the Category's read has the search too");
+  assert.deepEqual(p.names(), ["Ice duel"], "weapons that match ice");
+  assert.equal(kind.value, "graphic:weapons");
+  assert.equal(p.root.querySelector("#fd-q").value, "ice");
+  assert.equal(p.location.search, "?group=weapons&q=ice");
 });

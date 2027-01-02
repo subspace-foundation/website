@@ -178,12 +178,14 @@ export const sortOf = (s) => (SORTS.includes(s) ? s : "new");
 export const SEARCH_WORDS = 8;
 export const SEARCH_WORD_CHARS = 32;
 export const SEARCH_CHARS = 200;
+/** `s` with A to Z lowercased and nothing else: the service compares names and words that way. */
+export const asciiLower = (s) => String(s).replace(/[A-Z]/g, (c) => c.toLowerCase());
 /** A search's words as the service reads them: split at anything but a letter, digit or mark,
     each once (ASCII case aside). */
 export function searchWords(text) {
   const out = [];
   for (const w of String(text || "").split(/[^\p{L}\p{N}\p{M}]+/u)) {
-    if (w && !out.some((x) => x.toLowerCase() === w.toLowerCase())) out.push(w);
+    if (w && !out.some((x) => asciiLower(x) === asciiLower(w))) out.push(w);
   }
   return out;
 }
@@ -376,6 +378,10 @@ export function mount(doc = document, env = {}) {
   const sortPick = $("#fd-sort");
   const pilotPick = $("#fd-pilot");
   let finding = false;
+  /** The pilots list's failed read (not a 404: the service has it), read again with the next
+      search, order or pilot; null once read. */
+  let pilotsLost = null;
+  let pilotsReading = false;
   const queue = previewQueue(3);
   const tileset = standardTileset(fetchImpl);
   /** Saves `file` ({ name, bytes }) on the visitor's computer. */
@@ -429,6 +435,9 @@ export function mount(doc = document, env = {}) {
   /** The words searched for (website#334), as typed, and the order. */
   let search = "";
   let sort = "new";
+  /** The Category shown before a Pilot menu pick switched to Everything, or null: Everyone goes
+      back to it. A Category picked since, or Everything picked itself, clears it. */
+  let from = null;
   let starts = [1];
   /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
   let reads = 0;
@@ -828,7 +837,7 @@ export function mount(doc = document, env = {}) {
   }
 
   /** The view shown: what the filters say, as showPage reads it. */
-  const shownView = () => ({ kind, group, sheet, feature, kindValue, by, search, sort, starts });
+  const shownView = () => ({ kind, group, sheet, feature, kindValue, by, search, sort, from, starts });
   /** The view a filter change asked for while it is still being read, or null: a second change made
       meanwhile builds on it, not on the view still shown (website#456). */
   let asked = null;
@@ -852,7 +861,7 @@ export function mount(doc = document, env = {}) {
       if (kindPick) kindPick.value = kindValue;
       fillSheets(shownView());
       fillBy(shownView());
-      fillFind(shownView());
+      fillFind(shownView(), view.search !== search);
       pick.value = feature;
       say(state, armoryMessage(r));
       return false;
@@ -879,7 +888,7 @@ export function mount(doc = document, env = {}) {
       next = r.data.next;
     }
     asked = null;
-    ({ kind, group, sheet, feature, kindValue, by, search, sort, starts } = view);
+    ({ kind, group, sheet, feature, kindValue, by, search, sort, from, starts } = view);
     // the filters say what is shown, also when a page turn took over from a change being read
     if (kindPick) kindPick.value = kindValue;
     fillSheets(view);
@@ -929,7 +938,7 @@ export function mount(doc = document, env = {}) {
   });
   if (kindPick) kindPick.addEventListener("change", () => {
     const v = viewOf(kindPick.value);
-    showPage(1, { ...latestView(), kind: v.kind, group: v.group, sheet: "", kindValue: kindPick.value, starts: [1] });
+    showPage(1, { ...latestView(), kind: v.kind, group: v.group, sheet: "", kindValue: kindPick.value, from: null, starts: [1] });
   });
   if (sheetPick) sheetPick.addEventListener("change", () => {
     const base = latestView();
@@ -961,19 +970,39 @@ export function mount(doc = document, env = {}) {
   }
 
   /** Search, sort and the Pilot menu (website#334) for view `v`: hidden for name effects (the Name
-      Effects pack's, not a pilot's), and until the service says it has them. The Pilot menu keeps a
-      pilot it doesn't list (one named in the address). */
-  function fillFind(v) {
+      Effects pack's, not a pilot's), and until the service says it has them. The box is the
+      visitor's: it is set only when `box` says so (a failed search put back), so words typed and
+      not yet searched for stay through another filter's change. The Pilot menu
+      keeps a pilot it doesn't list (one named in the address) while that pilot is shown. */
+  function fillFind(v, box = false) {
     if (!findRow) return;
     findRow.hidden = !finding || v.kind === NAME_FX_VIEW;
-    if (searchBox && doc.activeElement !== searchBox) searchBox.value = v.search;
+    if (searchBox && box) searchBox.value = v.search;
     if (sortPick) sortPick.value = sortOf(v.sort);
     if (pilotPick) {
-      const want = String(v.by || "").toLowerCase();
-      let o = [...pilotPick.children].find((x) => x.value.toLowerCase() === want);
-      if (want && !o) { o = el("option", "", v.by); o.value = v.by; pilotPick.append(o); }
+      const want = asciiLower(v.by || "");
+      for (const x of [...pilotPick.children]) if (x.dataset.added && asciiLower(x.value) !== want) x.remove();
+      let o = [...pilotPick.children].find((x) => asciiLower(x.value) === want);
+      if (want && !o) { o = el("option", "", v.by); o.value = v.by; o.dataset.added = "1"; pilotPick.append(o); }
       pilotPick.value = want ? o.value : "";
     }
+  }
+  /** What a failed pilots read says. */
+  const pilotsWords = (r) => `The Pilot menu couldn't be filled. ${armoryMessage(r)} It is tried again with your next search or pick.`;
+  /** Reads the pilots list again after a failed read (website#334). */
+  async function retryPilots() {
+    if (!pilotsLost || pilotsReading) return;
+    pilotsReading = true;
+    const r = await client.pilots();
+    pilotsReading = false;
+    if (r.ok && r.data && Array.isArray(r.data.pilots)) {
+      pilotsLost = null;
+      fillPilots(r.data.pilots);
+      fillFind(latestView());
+      return;
+    }
+    pilotsLost = r;
+    say(msg, pilotsWords(r));
   }
   /** The Pilot menu: everyone who shared, with how many each (site-service#72). */
   function fillPilots(list) {
@@ -994,17 +1023,27 @@ export function mount(doc = document, env = {}) {
     const problem = searchProblem(words);
     if (problem) { say(msg, problem); return; }
     showPage(1, { ...latestView(), search: words, starts: [1] });
+    retryPilots();
+  });
+  // the box emptied (its clear button, or every word deleted): everything again, as an empty search
+  searchBox?.addEventListener("input", () => {
+    if (String(searchBox.value || "").trim() || !latestView().search) return;
+    showPage(1, { ...latestView(), search: "", starts: [1] });
   });
   sortPick?.addEventListener("change", () => {
     showPage(1, { ...latestView(), sort: sortOf(sortPick.value), starts: [1] });
+    retryPilots();
   });
+  // A pilot picked shows all their work, as ?by= does: Everything. Everyone goes back to the Category
+  // the pick left, and stays on Everything picked itself, as Show everyone's does.
   pilotPick?.addEventListener("change", () => {
     const base = latestView();
     const name = pilotOf(pilotPick.value);
-    // everyone's work: the view the address would name without a pilot
-    const kv = !name && base.kindValue === ALL_VIEW ? "mode" : base.kindValue;
+    const kv = name ? ALL_VIEW : base.from || base.kindValue;
+    const was = name ? base.from || base.kindValue : null;
     const v = viewOf(kv);
-    showPage(1, { ...base, by: name, kindValue: kv, kind: v.kind, group: v.group, starts: [1] });
+    showPage(1, { ...base, by: name, kindValue: kv, kind: v.kind, group: v.group, sheet: kv === base.kindValue ? base.sheet : "", from: was, starts: [1] });
+    retryPilots();
   });
 
   /** The line that says whose work is shown (website#641), with a way back to everyone's; hidden
@@ -1061,6 +1100,7 @@ export function mount(doc = document, env = {}) {
     by = f.by;
     search = f.search;
     sort = f.sort;
+    if (searchBox) searchBox.value = search;
     if (kindPick) kindPick.value = kindValue;
     fillSheets(shownView());
   }
@@ -1073,10 +1113,13 @@ export function mount(doc = document, env = {}) {
       client.pilots(),
     ]);
     // a service with search, sort and the pilots list (site-service#72); an older one answers 404,
-    // and the page goes on without them
-    finding = !!(pilots && pilots.ok && pilots.data && Array.isArray(pilots.data.pilots));
-    if (finding) fillPilots(pilots.data.pilots);
-    else { search = ""; sort = "new"; }
+    // and the page goes on without them. Any other failure is this read's: the row stays, with the
+    // address's search and order, and the list is read again with the next search or pick.
+    const listed = pilots.ok && pilots.data && Array.isArray(pilots.data.pilots);
+    finding = listed || (!pilots.ok && pilots.status !== 404);
+    if (listed) fillPilots(pilots.data.pilots);
+    else if (finding) pilotsLost = pilots;
+    else { search = ""; sort = "new"; if (searchBox) searchBox.value = ""; }
     for (const e of cat && Array.isArray(cat.features) ? cat.features : []) if (e && typeof e.id === "string") catalogue.set(e.id, e);
     // The filter: the features owners can add, by name.
     const modes = [...catalogue.values()].filter((e) => e.owner).sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
@@ -1093,6 +1136,7 @@ export function mount(doc = document, env = {}) {
     }
     home.hidden = false;
     if (!(await showPage())) return;
+    if (pilotsLost) say(msg, pilotsWords(pilotsLost));
     await showOne(itemOf(loc.hash));
   }
   /** The staff tools' module, mounted on the page; null if it can't be loaded. */
