@@ -138,7 +138,7 @@ export function mount(doc = document, env = {}) {
   let loadTicket = 0;
   let sending = false;
   // what is typed in each conversation, and the words of a send that failed there after the
-  // pilot had gone elsewhere, by the two names (pairOf): { text, upto }, `upto` the newest
+  // pilot had gone elsewhere, by the two names (pairOf): { text, upto, after } (mark()), `upto` the newest
   // message shown when it was written (see pairOf)
   const drafts = new Map(), failed = new Map();
   const textOf = (m, k) => (m.has(k) ? m.get(k).text : "");
@@ -155,8 +155,16 @@ export function mount(doc = document, env = {}) {
   /** Leaves the open conversation: what its box holds is kept for it (not for one that takes no
       messages: the box is never its to keep, and the next holder of the name must not get it). */
   function keepDraft() {
-    if (open && open.linked) drafts.set(pairOf(open), { text: $("#ib-text").value, upto: newestShown() });
+    // An empty box keeps nothing, and leaves a draft this conversation didn't open with as it
+    // was (it may be the same holder's, further back than the page read). One that takes no
+    // messages has an empty box and opens with no draft.
+    if (!open || (!open.kept && !$("#ib-text").value)) return;
+    drafts.set(pairOf(open), { text: $("#ib-text").value, ...mark() });
   }
+  /** Where a draft or failure is written: `upto` the newest message shown, and `after` the newest
+      conversation the list knew (with nothing shown, a holder who writes after it and lets the
+      name go shows up past it). */
+  const mark = () => ({ upto: newestShown(), after: data ? Math.max(0, ...data.conversations.map((c) => c.id)) : 0 });
   let reading = false;
 
   const signedOut = () => {
@@ -391,8 +399,9 @@ export function mount(doc = document, env = {}) {
       // they were written against (or, written with none, it still has none): the list may not
       // show yet that the name changed hands. A conversation that takes no messages has no box,
       // and never takes them.
-      const mine = (e) => !!e && t.linked && !late && (e.upto === 0 || ids.includes(e.upto));
-      $("#ib-text").value = mine(drafts.get(k)) ? drafts.get(k).text : "";
+      const ours = (e) => !!e && t.linked && !late && (e.upto === 0 ? !goneSince(k, e.after + 1) : ids.includes(e.upto));
+      open.kept = ours(drafts.get(k));
+      $("#ib-text").value = open.kept ? drafts.get(k).text : "";
       list.replaceChildren(...items);
       $("#ib-to").hidden = true;
       $("#ib-with").replaceChildren(bdi(t.with));
@@ -409,8 +418,8 @@ export function mount(doc = document, env = {}) {
       $("#ib-empty").hidden = items.length > 0;
       $("#ib-empty").replaceChildren("No messages with ", bdi(t.with), " yet. Say hello.");
       const fail = failed.get(k);
-      say(mine(fail) ? fail.text : "");
-      if (mine(fail)) failed.delete(k);
+      say(ours(fail) ? fail.text : "");
+      if (ours(fail)) failed.delete(k);
       if (t.linked) $("#ib-text").focus(); else $("#ib-with").focus();
       if (late) closeOpen();
     }
@@ -436,7 +445,7 @@ export function mount(doc = document, env = {}) {
     const to = open, k = pairOf(to);
     // a failure said earlier is old news once this one goes
     failed.delete(k);
-    const went = { k, box: $("#ib-text").value, added: true, upto: newestShown() };
+    const went = { k, box: $("#ib-text").value, added: true, ...mark() };
     pending = went;
     const r = await call("/api/me/messages", { method: "POST", body: { to: to.with, as: to.as, text } });
     sending = false;
@@ -448,7 +457,13 @@ export function mount(doc = document, env = {}) {
     const here = sameConv(open, to);
     // what the conversation's box holds now: on the page, or kept while another is open
     const box = () => (here ? $("#ib-text").value : textOf(drafts, k));
-    const setBox = (v) => { if (here) $("#ib-text").value = v; else drafts.set(k, { text: v, upto: went.upto }); };
+    const where = { upto: went.upto, after: went.after };
+    // kept for its own conversation: never over a draft written in another of the two names
+    // (a next holder's, opened meanwhile)
+    const setBox = (v) => {
+      if (here) $("#ib-text").value = v;
+      else if (!drafts.has(k) || drafts.get(k).upto === went.upto) drafts.set(k, { text: v, ...where });
+    };
     if (!r.ok || !r.data || !r.data.sent) {
       // under its own conversation, with its text kept there: put back in front of what the
       // pilot typed instead, if they cleared or changed it meanwhile
@@ -456,11 +471,11 @@ export function mount(doc = document, env = {}) {
       const now = box();
       if (!now.trimStart().startsWith(text)) setBox(now.trim() ? `${text}\n${now}` : text);
       // another conversation may be on its way to replace this one: kept for this one too
-      if (here && opening) failed.set(k, { text: words, upto: went.upto });
+      if (here && opening) failed.set(k, { text: words, ...where });
       // the list, read again, shows whether the name was let go
       void refresh();
       if (here) { say(words); $("#ib-msg").focus(); return; }
-      failed.set(k, { text: words, upto: went.upto });
+      failed.set(k, { text: words, ...where });
       live(words);
       return;
     }

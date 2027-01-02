@@ -1770,3 +1770,111 @@ test("an open that lands after the list shows the release opens let go, even if 
   assert.equal($("#ib-compose").hidden, true);
   assert.equal($("#ib-gone").hidden, false);
 });
+
+test("a draft the reopened conversation can't place is kept, not wiped, when the pilot leaves", async () => {
+  let stage = 0;
+  const newPage = [msg({ id: 90, from: "Rigel", to: "Nova", text: "lots later", mine: false })];
+  const f = routes(base({
+    "GET /api/me/messages?message=31": () => (stage === 1 ? thread({ more: true, messages: newPage }) : thread()),
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "a long thought";
+  await line(1).click();
+  await settle();
+  stage = 1; // a page of new messages: 31 is further back than the page read
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "");
+  await line(1).click(); // left with the box untouched
+  await settle();
+  stage = 0;
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "a long thought");
+});
+
+test("a draft written with nothing said doesn't open for a next holder once the list shows a release", async () => {
+  let stage = 0;
+  const lists = [
+    [conv({ id: 50, with: "Vega" })],
+    [conv({ id: 60, linked: false, at: NOW - 60 }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  $("#ib-text").value = "hello, Rigel";
+  await Array.from($("#ib-convlist").children)[0].children[0].click(); // Vega
+  await settle();
+  stage = 1; // Rigel wrote (60), then let the name go; the next holder has said nothing
+  await page.refresh();
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  assert.equal($("#ib-text").value, "");
+});
+
+test("a send refused after a next holder's conversation was opened leaves that holder's draft alone", async () => {
+  let answer;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click(); // the Rigel the pilot knew
+  await settle();
+  $("#ib-text").value = "to the old Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await $("#ib-new").click(); // the name changed hands: the next holder's conversation
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  $("#ib-text").value = "for the new Rigel";
+  await line(1).click();
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  assert.equal($("#ib-text").value, "for the new Rigel");
+});
+
+test("a send refused after the pilot cleared the box and left puts its text back for that conversation", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  $("#ib-text").type_("");
+  await line(1).click();
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "to Rigel");
+});
