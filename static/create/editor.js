@@ -36,7 +36,8 @@ export function runtimeNeeded(design, scripts = {}) {
 /** Whether a text shows the game mode's clock: {game.clock}, with or without a format. */
 export const GAME_CLOCK = /\{game\.clock(?::[A-Za-z]*)?\}/;
 // A text the runtime fills, as written in the design: an element's own (or a look-bound text's
-// default), a panel's title, a feed line's parts, a Set's new text or a show's vars.
+// default), a feed line's parts, a Set's new text or a show's vars. (A panel's title fills only
+// the look's own tokens.)
 function designTexts(design) {
   const out = [];
   const add = (v) => {
@@ -45,7 +46,6 @@ function designTexts(design) {
   };
   for (const e of design.elements || []) {
     add(e.text);
-    add(e.title);
     out.push(...feedTexts(e));
   }
   for (const r of design.rules || []) for (const a of r.actions || []) {
@@ -65,6 +65,8 @@ const chainsMyKills = (design) => (design.rules || []).some((r) => r.when === "k
 // The pack's own Lua reading that count from the runtime: design.chain('kill.mine', secs).
 const CHAIN_MY_KILLS = /\bdesign\s*\.\s*chain\s*\(\s*(['"])kill\.mine\1/;
 const scriptsChainMyKills = (scripts) => Object.values(scripts || {}).some((text) => typeof text === "string" && CHAIN_MY_KILLS.test(text));
+/** Whether the design counts my kills in a row, in its rules or its own Lua (what 1.11.1 changed). */
+export const countsMyKillsInARow = (design, scripts = {}) => chainsMyKills(design) || scriptsChainMyKills(scripts);
 
 /** The tokens that name the kill that showed an element (runtime 1.9.0), as {event.<name>}. */
 export const EVENT_TOKENS = ["killer.name", "killer.freq", "killer.ship", "killed.name", "killed.freq", "killed.ship", "bounty", "flags"];

@@ -356,6 +356,10 @@ test("an arena update is offered only where the count goes on across arenas, and
   assert.equal(arenaUpdate(d("1.11.0", [{ ...chain, when: "kill" }])), null, "every pilot's kills go on");
   assert.equal(arenaUpdate(d("1.11.0", [{ ...chain, within: undefined }])), null, "not in a row");
   assert.equal(arenaUpdate(d("1.11.0", [])), null);
+  // A design that also needs a newer runtime (the game's clock, 1.12.0) still counts across arenas.
+  const clocked = { ...d("1.10.0", [chain]), elements: [{ id: "t", kind: "text", anchor: "top-left", x: 0, y: 0, opts: {}, text: "{game.clock:clock}" }] };
+  assert.deepEqual(arenaUpdate(clocked), { runtime: true, turned: 0, from: "1.10.0" });
+  assert.equal(arenaUpdate({ ...clocked, rules: [] }), null, "the clock alone isn't the arena's update");
   const main = { [MAIN_PATH]: "local n = design.chain('kill.mine', 3)\n" };
   assert.deepEqual(arenaUpdate(d("1.11.0", []), main), { runtime: true, turned: 0, from: "1.11.0" }, "its own Lua asks for the count");
   // A design turned before 1.11.1, and on an older runtime too: one step brings both up.

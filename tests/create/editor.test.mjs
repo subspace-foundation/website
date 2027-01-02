@@ -76,7 +76,7 @@ test("a text showing the game mode's clock needs 1.12.0, wherever the runtime fi
   assert.equal(runtimeNeeded(el({ text: "left: {game.clock}" })), "1.12.0", "whole seconds");
   assert.equal(runtimeNeeded(el({ text: "{game.clock:int}" })), "1.12.0");
   assert.equal(runtimeNeeded(el({ text: { look: "t", default: "{game.clock:clock}" } })), "1.12.0", "a look-bound text's default");
-  assert.equal(runtimeNeeded(el({ kind: "group", title: "{game.clock:clock}" })), "1.12.0", "a panel's title");
+  assert.equal(runtimeNeeded(el({ kind: "group", title: "{game.clock:clock}" })), null, "a panel's title fills only the look's tokens");
   assert.equal(runtimeNeeded(el({ kind: "feed", feed: { line: [{ text: "at {game.clock:clock}" }] } })), "1.12.0", "a feed line's part");
   assert.equal(runtimeNeeded(act({ act: "set", target: "t", field: "text", value: "{game.clock:clock}" })), "1.12.0", "a Set's new text");
   assert.equal(runtimeNeeded(act({ act: "show", target: "t", vars: { at: "{game.clock:clock}" } })), "1.12.0", "a show's vars");
