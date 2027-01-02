@@ -198,7 +198,7 @@ function page() {
 }
 
 /** Mounts the page on a stub service whose graphics are `items` (one page), at address `search`. */
-async function open(items, { search = "", hash = "", next = null, listFails = null, signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode, pilots = null, pilotsFail = 0, hold = null } = {}) {
+async function open(items, { search = "", hash = "", next = null, listFails = null, signedIn = false, reduce = true, keep = 201, file = 200, decodePng: decode, pilots = null, pilotsFail = 0, pilotsSeq = [], hold = null } = {}) {
   const { doc, root, draws, zoom } = page();
   const calls = [];
   const fetch = async (path, init = {}) => {
@@ -207,6 +207,7 @@ async function open(items, { search = "", hash = "", next = null, listFails = nu
     if (path === "/features/features.json") return answer(200, { features: [] });
     if (path === "/api/me") return signedIn ? answer(200, { id: 1, names: [{ name: "Nova" }] }) : answer(401, { error: { code: "not_signed_in", message: "" } });
     if (path === "/api/me/zones") return answer(200, { zones: [] });
+    if (path === "/api/foundry/pilots" && pilots && pilotsSeq.length) { const st = pilotsSeq.shift(); return st === 200 ? answer(200, { pilots }) : answer(st, { error: { code: st === 404 ? "not_found" : "unavailable", message: "" } }); }
     if (path === "/api/foundry/pilots" && pilots) return pilotsFail-- > 0 ? answer(503, { error: { code: "unavailable", message: "" } }) : answer(200, { pilots });
     if (path === "/api/foundry" || path.startsWith("/api/foundry?")) {
       // graphics for ?kind=graphic, or for every kind (none given); ?made_by= keeps one pilot's
@@ -923,4 +924,143 @@ test("a Category changed while a search is read builds on that search: both are 
   assert.equal(kind.value, "graphic:weapons");
   assert.equal(p.root.querySelector("#fd-q").value, "ice");
   assert.equal(p.location.search, "?group=weapons&q=ice");
+});
+
+/* ----------------------------------------------- the search row's edge cases (website#665) */
+
+const pilotReads = (p) => p.calls.filter((c) => c === "/api/foundry/pilots").length;
+const WORDS = /^The Pilot menu couldn't be filled\. .* It is tried again with your next search or pick\.$/;
+
+test("a 404 from a pilots list read again (its first read failed otherwise): the row goes, and the search and order shown with it", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice&sort=kept", pilots: PILOTS, pilotsSeq: [503, 404] });
+  assert.equal(p.root.querySelector("#fd-find").hidden, false, "shown after a failed first read");
+  const box = p.root.querySelector("#fd-q");
+  box.value = "fire";
+  await p.root.querySelector("#fd-search").fire("submit");
+  await settle();
+  assert.equal(pilotReads(p), 2);
+  assert.equal(p.root.querySelector("#fd-find").hidden, true);
+  assert.equal(box.value, "");
+  assert.equal(p.root.querySelector("#fd-msg")._text, "");
+  assert.ok(p.calls.includes("/api/foundry?kind=graphic"), "read again without the search and order");
+  assert.deepEqual(p.names(), ["Ice duel", "Fire", "Ice ship"]);
+  assert.equal(p.location.search, "?group=graphics");
+  // and it isn't read again
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "map";
+  await kind.fire("change");
+  await settle();
+  assert.equal(pilotReads(p), 2);
+  assert.equal(p.root.querySelector("#fd-find").hidden, true);
+});
+
+test("a retried pilots read's 404 with no search or order shown hides the row without another read", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics", pilots: PILOTS, pilotsSeq: [503, 404] });
+  const listings = () => p.calls.filter((c) => c.startsWith("/api/foundry?")).length;
+  const before = listings();
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "graphic:weapons";
+  await kind.fire("change");
+  await settle();
+  assert.equal(listings() - before, 1, "the change's own read only: no second one for the 404");
+  assert.equal(p.root.querySelector("#fd-find").hidden, true);
+  assert.equal(p.root.querySelector("#fd-msg")._text, "");
+  assert.equal(p.location.search, "?group=weapons");
+});
+
+test("emptying the search box reads the pilots list again too", async () => {
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS, pilotsFail: 1 });
+  await p.root.querySelector("#fd-q").type_("");
+  await settle();
+  assert.equal(pilotReads(p), 2);
+  assert.equal(options(p.root.querySelector("#fd-pilot")).length, 3);
+});
+
+test("Show everyone's and Everyone both go back to the Category and the Kind a pilot pick left", async () => {
+  for (const how of ["menu", "line"]) {
+    const p = await open(SHARED(), { search: "?group=weapons&kind=bombs", pilots: PILOTS });
+    const pilot = p.root.querySelector("#fd-pilot");
+    pilot.value = "Lyra";
+    await pilot.fire("change");
+    await settle();
+    assert.equal(p.location.search, "?by=Lyra");
+    if (how === "menu") { pilot.value = ""; await pilot.fire("change"); }
+    else await p.root.querySelector("#fd-byline").button("Show everyone's").click();
+    await settle();
+    assert.equal(p.root.querySelector("#fd-kind").value, "graphic:weapons", how);
+    assert.equal(p.root.querySelector("#fd-sheet").value, "bombs", how);
+    assert.equal(p.location.search, "?group=weapons&kind=bombs", how);
+    assert.equal(p.root.querySelector("#fd-byline").hidden, true, how);
+  }
+});
+
+test("Show everyone's from a pilot the address named keeps the Category shown, as before", async () => {
+  const p = await open(SHARED(), { search: "?by=Lyra&group=graphics", pilots: PILOTS });
+  await p.root.querySelector("#fd-byline").button("Show everyone's").click();
+  await settle();
+  assert.equal(p.location.search, "?group=graphics");
+});
+
+test("words typed while a search is read, and that read fails, stay in the box", async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const p = await open(SHARED(), { search: "?group=graphics&q=ice", pilots: PILOTS, listFails: (q) => q.get("q") === "fire", hold: (q) => (q.get("q") === "fire" ? held : null) });
+  const box = p.root.querySelector("#fd-q");
+  box.value = "fire";
+  await p.root.querySelector("#fd-search").fire("submit");
+  await settle();
+  box.value = "half typ";
+  release();
+  await settle();
+  assert.equal(box.value, "half typ", "not the search put back over them");
+  assert.deepEqual(p.names(), ["Ice duel", "Ice ship"]);
+  assert.equal(p.location.search, "?group=graphics&q=ice");
+});
+
+test("a Category, Kind or page change reads the pilots list again, and its words stay through each change", async () => {
+  const p = await open(SHARED(), { search: "?group=weapons", pilots: PILOTS, pilotsFail: 3, next: 2 });
+  const msg = p.root.querySelector("#fd-msg");
+  assert.match(msg._text, WORDS);
+  const sheet = p.root.querySelector("#fd-sheet");
+  sheet.value = "bombs";
+  await sheet.fire("change");
+  assert.match(msg._text, WORDS, "the change's read doesn't clear them");
+  await settle();
+  assert.equal(pilotReads(p), 2, "the Kind reads it again");
+  const kind = p.root.querySelector("#fd-kind");
+  kind.value = "graphic";
+  await kind.fire("change");
+  assert.match(msg._text, WORDS);
+  await settle();
+  assert.equal(pilotReads(p), 3, "the Category reads it again");
+  assert.equal(p.root.querySelector("#fd-older").hidden, false);
+  await p.root.querySelector("#fd-older").click();
+  await settle();
+  assert.equal(pilotReads(p), 4, "a page turn reads it again");
+  assert.equal(options(p.root.querySelector("#fd-pilot")).length, 3);
+  assert.equal(msg._text, "");
+  const feature = p.root.querySelector("#fd-feature");
+  feature.fire("change");
+  await settle();
+  assert.equal(pilotReads(p), 4, "read, it isn't read again");
+});
+
+test("a Show change reads the pilots list again", async () => {
+  const p = await open(SHARED(), { pilots: PILOTS, pilotsFail: 1 });
+  await p.root.querySelector("#fd-feature").fire("change");
+  await settle();
+  assert.equal(pilotReads(p), 2);
+  assert.equal(options(p.root.querySelector("#fd-pilot")).length, 3);
+});
+
+test("Everyone and Show everyone's read the pilots list again too", async () => {
+  for (const how of ["menu", "line"]) {
+    const p = await open(SHARED(), { search: "?by=Lyra", pilots: PILOTS, pilotsFail: 1 });
+    assert.equal(pilotReads(p), 1);
+    if (how === "menu") { const pilot = p.root.querySelector("#fd-pilot"); pilot.value = ""; await pilot.fire("change"); }
+    else await p.root.querySelector("#fd-byline").button("Show everyone's").click();
+    await settle();
+    assert.equal(pilotReads(p), 2, how);
+    assert.equal(options(p.root.querySelector("#fd-pilot")).length, 3, how);
+  }
 });
