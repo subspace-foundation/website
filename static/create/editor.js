@@ -37,20 +37,25 @@ export function runtimeNeeded(design, scripts = {}) {
 export const GAME_CLOCK = /\{game\.clock(?::[A-Za-z]*)?\}/;
 // A text the runtime fills, as written in the design: an element's own (or a look-bound text's
 // default), a feed line's parts, a Set's new text or a show's vars. (A panel's title fills only
-// the look's own tokens.)
-function designTexts(design) {
+// the look's own tokens; a Set's colour or opacity isn't a text.) The look's settings add none: a
+// look text with braces other than its own tokens ({team}, {player}, {score}) is refused, by look.js
+// here and by the client for the pack's default and any value a zone sets (pack-format), so the
+// runtime never fills one.
+export function designTexts(design) {
   const out = [];
   const add = (v) => {
     if (typeof v === "string") out.push(v);
     else if (v && typeof v === "object" && typeof v.default === "string") out.push(v.default);
   };
-  for (const e of design.elements || []) {
-    add(e.text);
+  // A hand-written design.lua may hold anything: a list with named keys, or an entry that isn't a table.
+  const list = (v) => (Array.isArray(v) ? v : []);
+  for (const e of list(design?.elements)) {
+    add(e?.text);
     out.push(...feedTexts(e));
   }
-  for (const r of design.rules || []) for (const a of r.actions || []) {
-    add(a.value);
-    if (a.act === "show" && a.vars && typeof a.vars === "object") Object.values(a.vars).forEach(add);
+  for (const r of list(design?.rules)) for (const a of list(r?.actions)) {
+    if (a?.act === "set" && a.counter == null && a.field === "text") add(a.value);
+    if (a?.act === "show" && a.vars && typeof a.vars === "object") Object.values(a.vars).forEach(add);
   }
   return out;
 }

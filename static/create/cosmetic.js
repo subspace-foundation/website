@@ -1,10 +1,13 @@
 // Cosmetic packs (pack-format, "Cosmetic packs"): a pack that only changes how players look, which
 // players may turn off and a zone can't require. Whether a pack is cosmetic is the author's choice,
 // made on the Skins and Name effects tabs. A cosmetic pack SHOULD NOT use API 2 game state
-// (oss.players, oss.flags, oss.balls, oss.scores, on_goal, on_flag_victory), so the tabs say, without
-// blocking, where the design or the pack's own scripts do.
+// (lua-client-api's "Game state (API 2)": oss.players, oss.flags, oss.balls, oss.scores, the game
+// mode's clock and the arena's timers, on_goal, on_flag_victory), so the tabs say, without blocking,
+// where the design or the pack's own scripts do.
 //
 // The functions down to the DOM section are pure, for node tests.
+
+import { GAME_CLOCK, designTexts } from "./editor.js";
 
 /** Whether the pack is written cosmetic: the author's choice, else the manifest's as written. */
 export const isCosmetic = (design, manifest) => (typeof design.cosmetic === "boolean" ? design.cosmetic : manifest?.cosmetic === true);
@@ -18,12 +21,6 @@ export function notCosmetic(design) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Every string in `v`, at any depth. */
-function* strings(v) {
-  if (typeof v === "string") yield v;
-  else if (Array.isArray(v)) for (const x of v) yield* strings(x);
-  else if (v && typeof v === "object") for (const x of Object.values(v)) yield* strings(x);
-}
 /** Every object in `v` (itself too), at any depth. */
 function* objects(v) {
   if (Array.isArray(v)) for (const x of v) yield* objects(x);
@@ -33,7 +30,9 @@ function* objects(v) {
 /**
  * Where the design uses API 2 game state, in words ([] for none): rules run by a goal or a flag
  * game's win, actions aimed at the nearest flag (oss.flags), the arena's scores in a token
- * ({scores.…}, oss.scores), and values bound to a look text with {score} (oss.scores). `settings`
+ * ({scores.…}, oss.scores), the game mode's clock in a token ({game.clock}, oss.game_clock), and
+ * values bound to a look text with {score} (oss.scores). A token counts in a text the runtime fills
+ * (editor.js designTexts), not in a panel's title or a hide's vars, where it draws as written. `settings`
  * are the look's settings now ({ key, type, default }), for the text a binding draws.
  */
 export function designGameState(design, settings = []) {
@@ -44,8 +43,11 @@ export function designGameState(design, settings = []) {
   if (on("flag_victory")) out.push(`${plural(on("flag_victory"), "rule")} run when a flag game is won`);
   const atFlag = rules.flatMap((r) => (Array.isArray(r?.actions) ? r.actions : [])).filter((a) => a?.place === "flag" || a?.spec?.at === "flag").length;
   if (atFlag) out.push(`${plural(atFlag, "action")} at the nearest flag`);
-  const scored = ["elements", "rules", "counters"].reduce((n, k) => n + [...strings(design?.[k])].filter((s) => /\{scores\.[^}]*\}/.test(s)).length, 0);
+  const texts = designTexts(design ?? {});
+  const scored = texts.filter((s) => SCORES.test(s)).length;
   if (scored) out.push(`the arena's scores ({scores.…}) in ${plural(scored, "text")}`);
+  const clocked = texts.filter((s) => GAME_CLOCK.test(s)).length;
+  if (clocked) out.push(`the game mode's clock ({game.clock}) in ${plural(clocked, "text")}`);
   const byKey = new Map((Array.isArray(settings) ? settings : []).map((s) => [s?.key, s]));
   const scoreText = (b) => [b.default, byKey.get(b.look)?.default].some((t) => typeof t === "string" && t.includes("{score}"));
   const bound = [...objects(design?.elements)].filter((o) => typeof o.look === "string" && "default" in o && scoreText(o)).length;
@@ -96,13 +98,22 @@ export function withoutLuaComments(src) {
   return out;
 }
 
-/** The API 2 game state a script names: oss.players, oss.flags, oss.balls, oss.scores, on_goal, on_flag_victory. */
+// A token showing the arena's scores.
+const SCORES = /\{scores\.[^}]*\}/;
+
+/**
+ * The API 2 game state a script names: oss.players, oss.flags, oss.balls, oss.scores,
+ * oss.game_clock, oss.arena_timers, on_goal, on_flag_victory, and the designer's tokens that read
+ * them ({scores.…}, {game.clock}), as a layer turned into Lua fills them with design.fill.
+ */
 export function namedGameState(src) {
   const code = withoutLuaComments(String(src ?? ""));
   const names = new Set();
-  for (const m of code.matchAll(/\boss\s*\.\s*(players|flags|balls|scores)\b/g)) names.add(`oss.${m[1]}`);
+  for (const m of code.matchAll(/\boss\s*\.\s*(players|flags|balls|scores|game_clock|arena_timers)\b/g)) names.add(`oss.${m[1]}`);
   for (const m of code.matchAll(/\b(on_goal|on_flag_victory)\b/g)) names.add(m[1]);
-  const order = ["oss.players", "oss.flags", "oss.balls", "oss.scores", "on_goal", "on_flag_victory"];
+  if (SCORES.test(code)) names.add("{scores.…}");
+  if (GAME_CLOCK.test(code)) names.add("{game.clock}");
+  const order = ["oss.players", "oss.flags", "oss.balls", "oss.scores", "{scores.…}", "oss.game_clock", "{game.clock}", "oss.arena_timers", "on_goal", "on_flag_victory"];
   return order.filter((n) => names.has(n));
 }
 
