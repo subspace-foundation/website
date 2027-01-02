@@ -1748,7 +1748,6 @@ export const MULTI_KILL = {
   },
 };
 
-/** Every recipe, in the order the start page lists them. */
 // ---- Player settings ---------------------------------------------------------------------------
 
 /** A name the recipe gives a setting: what the client's settings panel shows (the look takes 64). */
@@ -1815,7 +1814,8 @@ export function settingParts(design, before = null) {
 
 /**
  * The settings `a` asks for, in order: { id (the answers' name for it), type, key (the one it would
- * like), name (the one it starts with), value (its default), part, colour }.
+ * like), name (the one it starts with), value (its default), part, colour }. A Made entry with a
+ * `key` names a look row: the Made list leaves it out once the look has none with that key.
  */
 export function settingWants(design, a, before = null) {
   const out = [];
@@ -1849,7 +1849,8 @@ export function settingKeys(design, a, before = null, look = []) {
   const keys = new Map(), rows = [], taken = [...theirs], used = new Set();
   for (const w of settingWants(design, a, before)) {
     const want = freeKey(w.key, []);
-    const same = !used.has(want) && theirs.find((r) => r.key === want && r.type === w.type);
+    // One per team can't back a Shown while, nor take one colour: it's left to the author.
+    const same = !used.has(want) && theirs.find((r) => r.key === want && r.type === w.type && r.per_team === undefined);
     if (same) {
       const ok = w.type === "bool" ? typeof same.default === "boolean" : HEX6.test(String(same.default ?? ""));
       keys.set(w.id, { key: want, reused: true, default: ok ? same.default : w.value, name: typeof same.name === "string" ? same.name : want });
@@ -1934,11 +1935,11 @@ export const PLAYER_SETTINGS = {
     const parts = new Map(settingParts(base).map((p) => [p.id, p]));
     const { keys, rows } = settingKeys(base, a, null, (Array.isArray(look) ? look : []).filter((r) => !(before?.settings || []).includes(r?.key)));
     const patch = [];
-    const made = rows.map((r) => ({ what: `The setting ${r.key}, “${r.name}”${r.player ? ": each player sets their own" : ""}`, where: "Look tab, Settings" }));
+    const made = rows.map((r) => ({ what: `The setting ${r.key}, “${r.name}”${r.player ? ": each player sets their own" : ""}`, where: "Look tab, Settings", key: r.key }));
     for (const w of settingWants(base, a)) {
       const k = keys.get(w.id);
       const p = parts.get(w.part);
-      if (k.reused) made.push({ what: `Your setting ${k.key}, “${k.name}”, used as it is`, where: "Look tab, Settings" });
+      if (k.reused) made.push({ what: `Your setting ${k.key}, “${k.name}”, used as it is`, where: "Look tab, Settings", key: k.key });
       if (w.type === "bool") {
         const g = base.elements.find((e) => e.id === p.id);
         patch.push({ id: p.id, path: "shown_if", value: { look: k.key, equals: true, default: k.default }, was: g.shown_if });
@@ -1953,6 +1954,7 @@ export const PLAYER_SETTINGS = {
   },
 };
 
+/** Every recipe, in the order the start page lists them. */
 export const RECIPES = [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL];
 export const recipeById = (id) => RECIPES.find((r) => r.id === id) || null;
 

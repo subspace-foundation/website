@@ -334,6 +334,19 @@ test("a layer turned into Lua before 1.11.1 gets the arena's end back exactly as
   assert.equal(arenaUpdate(ed.design, { [MAIN_PATH]: fixed }), null);
 });
 
+test("the arena's end goes after the death handler's own end, not a callback's inside it", () => {
+  const { before } = turnedChain();
+  const death = before.split("\n").findIndex((l) => l.includes("-- My death ends my kill chains"));
+  const lines = before.split("\n");
+  lines.splice(death + 2, 0, "    design.after(1, function()", "      print('later')", "    end)");
+  const nested = lines.join("\n");
+  const fixed = addArenaEnds(nested).split("\n");
+  const at = fixed.findIndex((l) => l.includes("design.on('arena_enter'"));
+  assert.equal(fixed[at - 1], "  end)", "after the handler's own end");
+  assert.equal(fixed[at - 2], "    end)", "the callback's end stays inside it");
+  assert.equal(fixed[at - 4], "    design.after(1, function()");
+});
+
 test("an arena update is offered only where the count goes on across arenas, and is one undo step", () => {
   const chain = { id: "c", when: "kill.mine", within: 3, cond: { chain_is: 2 }, actions: [] };
   const d = (runtime, rules) => ({ ...design([]), runtime, rules });

@@ -90,6 +90,9 @@ test("a setting the author has with the key and type it wants is used as it is, 
   assert.equal(el(d, "timer-text").opts.color.look, "timer_colour_2");
   assert.ok(made.made.some((m) => m.what === "Your setting show_timer, “Timer”, used as it is"));
   assert.deepEqual(clean([...theirs, ...made.settings]).problems, []);
+  // One per team can't back a Shown while: it's left alone, and the recipe's takes a free key.
+  const team = await build(a, DESIGN, { look: [{ key: "show_timer", type: "bool", name: "Teams", default: [true, false], per_team: 2 }] });
+  assert.deepEqual(team.settings.map((r) => r.key), ["show_timer_2", "timer_colour"]);
   // Their name isn't the recipe's to check: an empty name typed for it changes nothing.
   assert.deepEqual(settingsProblems({ ...a, names: { "show:timer": "" } }, { design: DESIGN, look: theirs }), {});
 });
@@ -201,18 +204,66 @@ test("in the panel a row the author changed on the Look tab stays, and an answer
   await t.settle();
   assert.deepEqual(t.keys(), ["show_timer"], "the colour it no longer wants goes");
   assert.equal(el(t.ed.design, "timer-text").opts.color, "#ffd040");
-  t.rows.now[0].name = "Timer shown";
-  await t.p.settled();
-  const name = "Name of the setting: Shows or hides timer";
-  assert.ok(t.host.labelled(name) === null, "still on the first step");
+  // The author makes it theirs on the Look tab: off to start with, under their own name.
+  Object.assign(t.rows.now[0], { name: "Timer shown", default: false });
+  await t.tickBox("timer: They can change the colour of its words");
+  assert.deepEqual(t.keys(), ["show_timer", "timer_colour"], "theirs is used, not made again beside it");
+  assert.deepEqual(t.rows.now[0], { key: "show_timer", type: "bool", name: "Timer shown", default: false, player: true });
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: false }, "with their default");
   t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === "Next").click();
-  const input = t.host.labelled(name);
-  input.value = "Show the clock";
-  await input.fire("input");
-  await t.settle();
-  assert.equal(t.rows.now[0].name, "Timer shown", "a name typed in the recipe doesn't overwrite the author's");
+  assert.match(t.host.textContent, /Your setting show_timer, used as it is/);
+  assert.equal(t.host.labelled("Name of the setting: Shows or hides timer"), null);
   t.ed.undo();
   assert.deepEqual(t.keys(), ["show_timer"], "changed by hand: the author's now");
+});
+
+test("in the panel a row another setting's Show if or the pack's Lua names stays when the design lets it go", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("timer: They can change the colour of its words");
+  // The author's setting shown only while the recipe's is on, and main.lua reading the colour.
+  t.rows.now.push({ key: "seconds", type: "bool", name: "Seconds", default: true, show_if: { key: "show_timer", equals: true } });
+  t.ed.change((d, scripts) => { scripts["scripts/main.lua"] = "local c = oss.look().timer_colour\n"; });
+  const flip = async (label, on) => { const c = t.host.labelled(label); c.checked = on; await c.fire("change"); await t.settle(); };
+  await flip("timer: Players can hide it", false);
+  assert.equal(el(t.ed.design, "timer").shown_if, undefined);
+  assert.deepEqual(t.keys(), ["show_timer", "timer_colour", "seconds"], "the design lets show_timer go, but seconds' Show if names it");
+  assert.deepEqual(clean(t.rows.now).problems, [], "so the look still loads");
+  await flip("timer: Players can hide it", true);
+  await flip("timer: They can change the colour of its words", false);
+  assert.equal(el(t.ed.design, "timer-text").opts.color, "#ffd040");
+  assert.deepEqual(t.keys(), ["show_timer", "timer_colour", "seconds"], "main.lua still reads timer_colour");
+  t.ed.change((d, scripts) => { scripts["scripts/main.lua"] = "-- nothing\n"; });
+  assert.deepEqual(t.keys(), ["show_timer", "seconds"], "named by nothing now: gone");
+});
+
+test("after Back to the editor the rows still follow Undo and Redo", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  const click = async (text) => { await t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text).click(); await t.settle(); };
+  for (let i = 0; i < 3; i++) await click("Next");
+  await click("Finish");
+  assert.match(t.host.textContent, /The setting show_timer, “Show timer”/);
+  await click("Back to the editor");
+  t.ed.undo();
+  assert.deepEqual(t.keys(), [], "Undo after the panel closed takes the row too");
+  t.ed.redo();
+  assert.deepEqual(t.keys(), ["show_timer"]);
+});
+
+test("the Made list leaves out a row the look no longer has", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("timer: They can change the colour of its words");
+  t.rows.now = t.rows.now.filter((r) => r.key !== "timer_colour"); // deleted on the Look tab
+  const click = async (text) => { await t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === text).click(); await t.settle(); };
+  for (let i = 0; i < 3; i++) await click("Next");
+  await click("Finish");
+  assert.match(t.host.textContent, /The setting show_timer/);
+  assert.doesNotMatch(t.host.textContent, /The setting timer_colour/);
 });
 
 test("in the panel the names step names each new setting, and a setting of the author's keeps its own", async () => {

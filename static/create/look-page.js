@@ -169,7 +169,7 @@ export function rangeValue(text, type) {
  * stage's frame as { png } or to { problem }. `packFiles()` resolves to the pack's files as a save
  * writes them, for the limits a copied variant must keep to.
  */
-export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }), packFiles = async () => session()?.files ?? [], onPlayerSettings = null }) {
+export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }), packFiles = async () => session()?.files ?? [], onPlayerSettings = null, playerSettingsBusy = () => null }) {
   let rows = [];
   let unreadable = false; // the manifest's `setting` isn't a list of tables: shown, not edited
   let vrows = []; // the [[variant]] rows as edited
@@ -306,9 +306,11 @@ export function createLookView({ $, el, session, onChange, onVariants = () => {}
       if (!rows.length) settingsCol.append(el("p", { class: "c2-note", textContent: "No settings yet. Add one to let the zone, an arena's owner or a player change how the pack looks." }));
       settingsCol.append(addBar());
       if (onPlayerSettings) {
+        // One recipe at a time: while another's steps are open, the button says why it waits.
+        const busy = playerSettingsBusy();
         settingsCol.append(el("p", { class: "c2-rinline" },
-          btn("Let players change HUD parts", () => onPlayerSettings()),
-          el("span", { class: "muted", textContent: "A recipe: players hide a part, or change the colour of its words." })));
+          btn("Let players change HUD parts", () => { if (!playerSettingsBusy()) onPlayerSettings(); }, busy ? { disabled: true } : {}),
+          el("span", { class: "muted", textContent: busy || "A recipe: players hide a part, or change the colour of its words." })));
       }
       if (removed) {
         settingsCol.append(el("p", { class: "c2-msg", role: "status" },

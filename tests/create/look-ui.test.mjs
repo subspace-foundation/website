@@ -527,6 +527,20 @@ test("the Player settings recipe starts from the settings, and the rows it puts 
   assert.deepEqual(session.look.map((r) => [r.key, r.name]), [["show_feed", "Feed again"], ["show_timer", "Show timer"]], "a row with its key is replaced in place");
   view.changeSettings({ drop: ["show_timer"] });
   assert.deepEqual(session.look.map((r) => r.key), ["show_feed"]);
+  // While another recipe's steps are open, it waits, and says why.
+  let busy = "Finish the recipe open beside the stage first.";
+  const waiting = createLookView({ $, el, session: () => session, onChange() {}, onPlayerSettings: () => started++, playerSettingsBusy: () => busy });
+  waiting.open();
+  waiting.render();
+  const held = $("l-view").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Let players change HUD parts");
+  assert.equal(held.disabled, true);
+  assert.match($("l-view").textContent, /Finish the recipe open beside the stage first\./);
+  await held.click();
+  assert.equal(started, 1, "not started while another is open");
+  busy = null;
+  waiting.render();
+  await $("l-view").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Let players change HUD parts").click();
+  assert.equal(started, 2);
   // Without the hook (another page), there's no button.
   const t = tab();
   assert.ok(!t.$("l-view").all().some((e) => e.textContent === "Let players change HUD parts"));

@@ -1602,8 +1602,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     },
     captureStage: () => captureLook(),
     packFiles: () => filesNow(),
-    // The Player settings recipe, on the design: it writes its settings here.
+    // The Player settings recipe, on the design: it writes its settings here. Not while another
+    // recipe's steps are open (its panel would go on following the design unseen).
+    playerSettingsBusy: () => (recipe ? "Finish the recipe open beside the stage first: Back to the editor ends it." : null),
     onPlayerSettings: () => {
+      if (recipe) return;
       recipe = startRecipe(PLAYER_SETTINGS);
       setTab("design");
     },

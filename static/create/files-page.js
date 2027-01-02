@@ -871,7 +871,11 @@ function arenaGaps(main) {
       const block = lines.slice(start, i);
       const death = block.findIndex((l) => l.trim() === DEATH_ENDS);
       if (death >= 0 && !block.some((l) => l.trim() === ARENA_ENDS)) {
-        const end = block.findIndex((l, j) => j > death && l.trim() === "end)");
+        // The death handler's own end: the first end) at the indent of its design.on line.
+        let open = death;
+        while (open >= 0 && !/^\s*design\.on\(\s*(['"])death\1/.test(block[open])) open--;
+        const pad = open >= 0 ? /^\s*/.exec(block[open])[0] : null;
+        const end = pad === null ? -1 : block.findIndex((l, j) => j > death && l.trimEnd() === `${pad}end)`);
         if (end >= 0) at.push(start + end);
       }
       start = -1;

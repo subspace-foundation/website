@@ -169,7 +169,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       elements: there("elements"), counters: there("counters"), rules: there("rules"),
       files: b.files.filter((x) => { const bytes = fileBytes(x.path); return bytes && anyBuild(x.path, bytes); }).map((x) => x.path),
       ...(b.patch?.length ? { patch: b.patch } : {}),
-      ...(b.settings?.length ? { settings: b.settings.map((r) => r.key) } : {}),
+      // Its look rows, but for one changed on the Look tab since: the author's now, used as theirs.
+      ...(b.settings?.length ? { settings: b.settings.filter((r) => {
+        const now = (lookRows()?.settings ?? []).find((x) => x?.key === r.key);
+        return !now || builds.some((o) => (o.settings ?? []).some((x) => x.key === r.key && canon(x) === canon(now)));
+      }).map((r) => r.key) } : {}),
     };
   }
 
@@ -210,8 +214,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   /**
    * Likewise the look's rows a settings build made (the `[[setting]]` tables): one the design no
    * longer binds goes, if it is still as a build made it (Undo past the build, or an answer that
-   * doesn't want it); one the recipe took away comes back when the design binds it again (Redo).
-   * A row the author made, or changed on the Look tab, is never touched.
+   * doesn't want it) and nothing else names it (another setting's Show if, or the pack's own Lua);
+   * one the recipe took away comes back when the design binds it again (Redo). A row the author
+   * made, or changed on the Look tab, is never touched.
    */
   const droppedRows = new Map(); // key -> the row as the build made it, taken away by syncSettings
   function syncSettings() {
@@ -219,15 +224,27 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (!rows || !builds.some((b) => b.settings?.length)) return;
     const bound = new Set([...JSON.stringify(ed().design).matchAll(/"look":"([^"]+)"/g)].map((m) => m[1]));
     const have = new Map(rows.map((r) => [r?.key, r]));
+    const shownIf = new Set(rows.map((r) => r?.show_if?.key).filter((k) => typeof k === "string"));
+    const lua = Object.values(ed().scripts ?? {}).filter((x) => typeof x === "string").join("\n");
+    const named = (k) => bound.has(k) || shownIf.has(k) || new RegExp(`\\b${k}\\b`).test(lua);
     const drop = new Set();
     for (const b of builds) for (const r of b.settings ?? []) {
       const now = have.get(r.key);
-      if (now && !bound.has(r.key) && canon(now) === canon(r)) { drop.add(r.key); droppedRows.set(r.key, r); }
+      if (now && !named(r.key) && canon(now) === canon(r)) { drop.add(r.key); droppedRows.set(r.key, r); }
     }
     const add = [...droppedRows].filter(([k]) => bound.has(k) && !have.has(k)).map(([, r]) => r);
     for (const r of add) droppedRows.delete(r.key);
     if (drop.size) dropSettings([...drop]);
     if (add.length) putSettings(add);
+  }
+  // Once the panel is closed, a settings recipe's rows still follow Undo and Redo, until another pack opens.
+  function keepRows() {
+    if (!builds.some((b) => b.settings?.length)) return;
+    const stop = ed().onChange((kind) => {
+      if (kind !== "design") return;
+      if (!packOpen()) { stop(); return; }
+      syncSettings();
+    });
   }
   const stopSync = ed().onChange((kind) => {
     if (kind !== "design") return;
@@ -1297,7 +1314,9 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const d = ed().design;
     const has = Object.fromEntries(KINDS.map((k) => [k, new Set((d[k] || []).map((x) => x.id))]));
     const out = [];
+    const rowKeys = new Set((lookRows()?.settings ?? []).map((r) => r?.key));
     for (const m of b?.made ?? []) {
+      if (m.key && !rowKeys.has(m.key)) continue;
       if (m.file) {
         const bytes = fileBytes(m.file);
         if (!bytes || !anyBuild(m.file, bytes)) continue;
@@ -1326,7 +1345,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("ul", { class: "c2-rmade" }, ...list.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
       el("p", { class: "c2-rnav" },
         el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Change the answers", onclick: () => { finished = false; render(); } }),
-        el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => { stopSync(); onDone(list, shown); } })),
+        el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => { stopSync(); keepRows(); onDone(list, shown); } })),
     );
   }
 
