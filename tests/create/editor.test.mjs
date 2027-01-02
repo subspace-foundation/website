@@ -760,5 +760,9 @@ test("a hand-written pivot or frame that isn't a list lays out as the runtime dr
   assert.deepEqual([sized(10, [0, 0, "x", 20]).w, sized(10, [0, 0, "x", 20]).h, sized(10, [0, 0, "x", 20]).rough], [10, 20, false]);
   assert.equal(sized(10, [0, 0, 16, "x"]).rough, true);
   assert.deepEqual([img([0, 0, 0, 0]).w, img([0, 0, 0, 0]).rough], [32, true], "a frame of no size");
+  const tall = layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "x.png", anchor: "top-left", x: 0, y: 0, h: 10, opts: { src: [0, 0, 20, "x"] } }] }, { ...screen, images })[0];
+  assert.deepEqual([tall.w, tall.h, tall.rough], [20, 10, false], "a side set on the element, the other from the frame");
+  const flat = layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "z.png", anchor: "top-left", x: 0, y: 0, opts: {} }] }, { ...screen, images: { "z.png": { width: 0, height: 8 } } })[0];
+  assert.deepEqual([flat.w, flat.h, flat.rough], [32, 8, true], "an image of no width");
   for (const src of [undefined, "abcd", 5, { x: 0 }]) assert.deepEqual([img(src).w, img(src).h], [64, 48], String(JSON.stringify(src)));
 });
