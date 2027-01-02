@@ -260,9 +260,11 @@ export function mount(doc = document, env = {}) {
     const accepting = friendState(as) === "accept";
     friendBusy = true;
     renderFriend();
-    say(msg, accepting ? `Accepting ${profile.name}\u2026` : `Asking ${profile.name}\u2026`, "info");
+    say(msg, accepting ? `Accepting ${isolate(profile.name)}\u2026` : `Asking ${isolate(profile.name)}\u2026`, "info");
     const r = await call("/api/me/friends", { method: "POST", body: { name: profile.name, as } });
     friendBusy = false;
+    // the button may stay disabled (Asked, Friends): keyboard focus goes to the answer
+    msg.focus();
     if (r.status === 401) return friendsSignedOut();
     if (!r.ok) {
       say(msg, messageFor(r));
@@ -445,6 +447,8 @@ export function mount(doc = document, env = {}) {
     profile = { ...r.data, mine: profile.mine, staff: profile.staff };
     say($("#pp-mod-msg"), change.clear_bio ? "Bio cleared." : profile.hidden ? "Profile hidden." : "Profile shown.", "ok");
     renderHead();
+    // shown again: its Add friend is read now (it wasn't while hidden)
+    if (friendRel === null) void loadFriends();
   }
 
   // ---- the wall ----------------------------------------------------------------------------------

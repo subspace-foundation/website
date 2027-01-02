@@ -81,15 +81,37 @@ export function mount(doc = document, env = {}) {
   const convKey = (c) => [c.as, c.with, c.linked].map(String).join("\u0000").toLowerCase();
   const sameConv = (a, b) => !!a && !!b && convKey(a) === convKey(b);
   // The two names: what drafts, failed sends and the focus are kept by. A name let go and taken
-  // again gives a second conversation of the same two names (the old one stays, unlinked): the
-  // old holder's draft and failure are dropped when the list first shows that the name was let
-  // go, so they never pass to the next holder; the focus tells the two apart by their newest
-  // message (an unlinked one takes no more, so its id stays).
+  // again gives a second conversation of the same two names (the old one stays, unlinked). An
+  // unlinked conversation takes no more messages, so its newest message's id names it for good:
+  // each one the list shows for the first time is a holder who let the name go, and what was
+  // typed to them, a failure said to them, and a send still on its way to them go with it, so
+  // nothing passes to a next holder. The focus tells the two apart by that id too.
   const pairOf = (c) => [c.as, c.with].map(String).join("\u0000").toLowerCase();
-  // the pairs the list last showed as let go
-  let letGo = new Set();
+  // every unlinked conversation the list has shown ("pair#id"), and how many holders of each
+  // pair have let the name go since the page opened
+  const goneSeen = new Set(), releases = new Map();
 
   let myNames = [];
+
+  /** A holder of conversation `c`'s other name let it go: their draft and failure go, and if
+      their conversation is open it shows as let go, its box emptied (it can't be sent, and the
+      next holder must never get it). */
+  function letGoOf(c) {
+    const k = pairOf(c);
+    releases.set(k, (releases.get(k) || 0) + 1);
+    drafts.delete(k);
+    failed.delete(k);
+    if (!open || !open.linked || pairOf(open) !== k) return;
+    const typing = isIn(doc.activeElement, $("#ib-compose"));
+    open = { ...open, linked: false };
+    $("#ib-text").value = "";
+    $("#ib-compose").hidden = true;
+    $("#ib-profile").hidden = true;
+    const gone = $("#ib-gone");
+    gone.hidden = false;
+    gone.replaceChildren(bdi(open.with), " takes no new messages: the name was let go, or the profile is hidden. The conversation stays here.");
+    if (typing) $("#ib-with").focus();
+  }
   let data = null;
   /** The open conversation: { with, as, linked, oldest }, or null. */
   let open = null;
@@ -111,9 +133,10 @@ export function mount(doc = document, env = {}) {
     const v = String(value || "").trimStart();
     return v.startsWith(sent) ? v.slice(sent.length).trimStart() : value;
   }
-  /** Leaves the open conversation: what its box holds is kept for it. */
+  /** Leaves the open conversation: what its box holds is kept for it (not for one that takes no
+      messages: the box is never its to keep, and the next holder of the name must not get it). */
   function keepDraft() {
-    if (open) drafts.set(pairOf(open), $("#ib-text").value);
+    if (open && open.linked) drafts.set(pairOf(open), $("#ib-text").value);
   }
   let reading = false;
 
@@ -233,11 +256,12 @@ export function mount(doc = document, env = {}) {
     const convFocus = inList("#ib-convlist") ? had.dataset && had.dataset.key : null;
     const convId = convFocus ? had.dataset.id : null;
     const convLinked = convFocus ? had.dataset.linked : null;
-    // a name the list shows let go for the first time: what was typed to its holder, and a
-    // failure said to them, go with it (they can't be sent, and must not reach a next holder)
-    const gone = new Set(data.conversations.filter((c) => !c.linked).map(pairOf));
-    for (const k of gone) if (!letGo.has(k)) { drafts.delete(k); failed.delete(k); }
-    letGo = gone;
+    for (const c of data.conversations) {
+      const g = `${pairOf(c)}#${c.id}`;
+      if (c.linked || goneSeen.has(g)) continue;
+      goneSeen.add(g);
+      letGoOf(c);
+    }
     const noteFocus = inList("#ib-notelist") ? had.getAttribute && had.getAttribute("href") : null;
     const lines = (list, cls) => Array.from($(list).querySelectorAll(cls));
     const place = convFocus ? lines("#ib-convlist", ".ib-conv").indexOf(had)
@@ -383,13 +407,19 @@ export function mount(doc = document, env = {}) {
     const to = open, k = pairOf(to);
     // a failure said earlier is old news once this one goes
     failed.delete(k);
-    const went = { k, box: $("#ib-text").value, added: true };
+    const went = { k, box: $("#ib-text").value, added: true, released: releases.get(k) || 0 };
     pending = went;
     const r = await call("/api/me/messages", { method: "POST", body: { to: to.with, as: to.as, text } });
     sending = false;
     pending = null;
     $("#ib-send").disabled = false;
     if (r.status === 401) return signedOut();
+    // the holder let the name go while it went: nothing of it is kept for whoever holds it next
+    if ((releases.get(k) || 0) !== went.released) {
+      if (!r.ok || !r.data || !r.data.sent) live(`Not sent to ${to.with}. ${messageFor(r)}`);
+      void refresh();
+      return;
+    }
     const here = sameConv(open, to);
     // what the conversation's box holds now: on the page, or kept while another is open
     const box = () => (here ? $("#ib-text").value : drafts.get(k) || "");

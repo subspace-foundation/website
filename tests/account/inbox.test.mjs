@@ -1197,3 +1197,109 @@ test("of two conversations whose pilots both let the name go, the focused one ke
   await page.refresh();
   assert.ok(doc.activeElement === line(2), "the one with message 31, not the other let go");
 });
+
+test("a name let go twice: the second holder's draft never reaches the third", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60, linked: false }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 90, at: NOW - 30 }), conv({ id: 80, at: NOW - 60, linked: false }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "second", mine: false })] }),
+    "GET /api/me/messages?message=90": thread({ messages: [msg({ id: 90, from: "Rigel", to: "Nova", text: "third", mine: false })] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  const vega = () => Array.from($("#ib-convlist").children).at(-1).children[0];
+  stage = 1;
+  await page.refresh();
+  stage = 2;
+  await page.refresh();
+  await line(0).click(); // the second holder
+  await settle();
+  $("#ib-text").value = "for the second Rigel";
+  await vega().click();
+  await settle();
+  stage = 3;
+  await page.refresh(); // the second holder lets it go too
+  stage = 4;
+  await page.refresh();
+  await line(0).click(); // the third
+  await settle();
+  assert.equal($("#ib-text").value, "");
+});
+
+test("the open conversation whose pilot lets the name go shows so, its box emptied, and sends nothing", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+    "POST /api/me/messages": [200, { message: 70, sent: msg({ id: 70, text: "x" }) }],
+  }));
+  const { $, doc, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "for the Rigel I knew";
+  $("#ib-text").focus();
+  stage = 1;
+  await page.refresh();
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-gone").hidden, false);
+  assert.match($("#ib-gone").textContent, /^Rigel takes no new messages/);
+  assert.equal($("#ib-text").value, "");
+  assert.ok(doc.activeElement === $("#ib-with"), "focus out of the hidden form");
+  $("#ib-text").value = "still typed somehow";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  assert.equal(f.calls.filter((c) => c.key === "POST /api/me/messages").length, 0);
+  stage = 2;
+  await page.refresh();
+  await line(0).click(); // the next holder
+  await settle();
+  assert.equal($("#ib-text").value, "");
+});
+
+test("a send still on its way when its pilot lets the name go keeps nothing for the next holder", async () => {
+  let stage = 0, answer;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  stage = 1;
+  await page.refresh(); // the release shows while the send is on its way
+  answer([404, { error: { code: "no_such_pilot", message: "No pilot by that name." } }]);
+  await going;
+  await settle();
+  assert.match($("#ib-live").textContent, /^Not sent to Rigel\./, "said, once");
+  await line(0).click(); // the next holder
+  await settle();
+  assert.equal($("#ib-msg").textContent, "");
+  assert.equal($("#ib-text").value, "");
+});

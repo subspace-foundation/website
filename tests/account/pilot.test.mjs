@@ -832,3 +832,89 @@ test("hiding the profile takes the buttons away", async () => {
   assert.equal($("#pp-friend").hidden, true);
   assert.equal($("#pp-message").hidden, true);
 });
+
+/** As fsite, but each friends read and ask waits until the test lets it answer: `gate.reads` and
+    `gate.posts` hold the waiting ones' answer functions. */
+function gatedSite(names, first, p = profile()) {
+  const gate = { reads: [], posts: [] };
+  let n = 0;
+  const base = site(p, { names });
+  const f = async (path, init = {}) => {
+    const key = `${init.method || "GET"} ${path}`;
+    if (key === "GET /api/me/friends") {
+      base.calls.push({ key, body: undefined });
+      if (n++ === 0) return answer(200, first);
+      return new Promise((r) => gate.reads.push((list) => r(answer(200, list))));
+    }
+    if (key === "POST /api/me/friends") {
+      const body = JSON.parse(init.body);
+      base.calls.push({ key, body });
+      return new Promise((r) => gate.posts.push((status, out) => r(answer(status, out))));
+    }
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  return { f, gate };
+}
+const limitErr = { error: { code: "request_limit", message: "Too many waiting." } };
+
+test("while an ask is on its way the button waits, and a read that lands then is not drawn", async () => {
+  const { f, gate } = gatedSite(["Vega"], flist());
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-friend").click();
+  await settle();
+  gate.posts.shift()(409, limitErr); // refused: the list is read again, slowly
+  await settle();
+  $("#pp-friend").click(); // asked again while that read is on its way
+  await settle();
+  assert.equal($("#pp-friend").disabled, true, "waits");
+  assert.equal($("#pp-friend-msg").textContent, "Asking \u2068Nova\u2069\u2026");
+  gate.reads.shift()(flist({ friends: [["Nova", "Vega"]] })); // lands while the ask runs
+  await settle();
+  assert.equal($("#pp-friend").textContent, "Add friend", "not drawn");
+  gate.posts.shift()(200, { message: "Asked.", state: "asked", list: flist({ outgoing: [["Nova", "Vega"]] }) });
+  await settle();
+  assert.equal($("#pp-friend").textContent, "Asked");
+});
+
+test("a read that an ask's answer overtook doesn't put the old state back", async () => {
+  const { f, gate } = gatedSite(["Vega"], flist());
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-friend").click();
+  await settle();
+  gate.posts.shift()(409, limitErr);
+  await settle();
+  $("#pp-friend").click();
+  await settle();
+  gate.posts.shift()(200, { message: "Asked.", state: "asked", list: flist({ outgoing: [["Nova", "Vega"]] }) });
+  await settle();
+  gate.reads.shift()(flist()); // the read from before the ask answers last
+  await settle();
+  assert.equal($("#pp-friend").textContent, "Asked");
+});
+
+test("after an ask, keyboard focus moves to the answer", async () => {
+  const f = fsite(["Vega"], [flist()], {
+    post: () => [200, { message: "Asked.", state: "asked", list: flist({ outgoing: [["Nova", "Vega"]] }) }],
+  });
+  const { $, doc } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-friend").focus();
+  await $("#pp-friend").click();
+  await settle();
+  assert.ok(doc.activeElement === $("#pp-friend-msg"));
+  assert.equal($("#pp-friend-msg").getAttribute("tabindex"), "-1");
+});
+
+test("staff who show a hidden profile get its Add friend at once", async () => {
+  const base = fsite(["Vega"], [flist()], { p: profile({ staff: true, hidden: true }) });
+  const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
+    ? answer(200, profile({ hidden: false }))
+    : base(path, init));
+  g.calls = base.calls;
+  const { $ } = await openPilot(mount, g, "?name=Nova");
+  assert.equal($("#pp-friend").hidden, true);
+  await $("#pp-mod-hide").click();
+  await settle();
+  assert.equal($("#pp-friend").hidden, false);
+  assert.equal($("#pp-friend").textContent, "Add friend");
+});
