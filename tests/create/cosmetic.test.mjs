@@ -62,6 +62,19 @@ test("the design's game state: goal and flag-win rules, the nearest flag, {score
   assert.deepEqual(designGameState({ elements: [{ text: { look: "title", default: "Go" } }] }, [{ key: "title", default: "Go" }]), [], "a look text without {score}");
 });
 
+test("a hand-written design that isn't what the editor writes: no game state found, nothing thrown", () => {
+  const odd = [
+    { elements: { a: { id: "a", kind: "text", text: "{game.clock}" } }, rules: { r: { when: "goal", actions: [] } } },
+    { elements: [null, 3, "text"], rules: [null, { id: "r", when: "load" }, { id: "s", when: "load", actions: { a: { act: "set", field: "text", value: "{game.clock}" } } }, { id: "t", when: "load", actions: [null, 7, { act: "show", vars: "{game.clock}" }] }] },
+    { elements: "none", rules: 4 },
+    null,
+  ];
+  for (const d of odd) assert.deepEqual(designGameState(d), [], JSON.stringify(d));
+  // The panel shows the choice over such a design without throwing.
+  assert.equal(panel({ ...odd[0], cosmetic: true }).nodes[2], null);
+  assert.equal(panel({ ...BLANK_DESIGN, ...odd[1], cosmetic: true }).nodes[2], null);
+});
+
 test("a script's game state: the oss tables, the game clock and the arena's timers, and the two API 2 hooks, not in comments", () => {
   assert.deepEqual(namedGameState("local p = oss.players()\nfunction on_goal(ev) end\nlocal s = oss . scores()"), ["oss.players", "oss.scores", "on_goal"]);
   assert.deepEqual(namedGameState("-- oss.flags() would do\n--[[ on_flag_victory\n oss.balls ]] local x = 1"), []);

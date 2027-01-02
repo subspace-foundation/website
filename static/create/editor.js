@@ -47,13 +47,15 @@ export function designTexts(design) {
     if (typeof v === "string") out.push(v);
     else if (v && typeof v === "object" && typeof v.default === "string") out.push(v.default);
   };
-  for (const e of design.elements || []) {
-    add(e.text);
+  // A hand-written design.lua may hold anything: a list with named keys, or an entry that isn't a table.
+  const list = (v) => (Array.isArray(v) ? v : []);
+  for (const e of list(design?.elements)) {
+    add(e?.text);
     out.push(...feedTexts(e));
   }
-  for (const r of design.rules || []) for (const a of r.actions || []) {
-    if (a.act === "set" && a.counter == null && a.field === "text") add(a.value);
-    if (a.act === "show" && a.vars && typeof a.vars === "object") Object.values(a.vars).forEach(add);
+  for (const r of list(design?.rules)) for (const a of list(r?.actions)) {
+    if (a?.act === "set" && a.counter == null && a.field === "text") add(a.value);
+    if (a?.act === "show" && a.vars && typeof a.vars === "object") Object.values(a.vars).forEach(add);
   }
   return out;
 }
