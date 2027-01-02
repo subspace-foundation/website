@@ -10,7 +10,8 @@ import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSound
   sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
   EVENT_MOMENTS, EVENT_STREAK, EVENT_VOLUME, EVENT_TEXT_MAX, EVENT_MAX, eventsOn, eventRule, eventName,
   AURA_SHAPES, AURA_WHEN, AURA_PULSES, AURA_SPINS, AURA_SIZE, AURA_OPACITY, AURA_SECONDS, AURA_STREAK, auraPicture,
-  MULTI_TIERS, MULTI_TOP, MULTI_WITHIN, MULTI_SOUNDS, multiTiers, multiBurstWords } from "./recipes.js";
+  MULTI_TIERS, MULTI_TOP, MULTI_WITHIN, MULTI_SOUNDS, multiTiers, multiBurstWords,
+  SETTING_NAME, settingParts, settingWants, settingKeys, settingName } from "./recipes.js";
 import { KEYS, trySteps } from "./rules.js";
 import { ANCHORS } from "./editor.js";
 import { TONES, wavBytes, wavePlayer, soundPath, oggPath, risingNote } from "./sounds.js";
@@ -30,10 +31,14 @@ const TONE_FOR = { start: "ding", tick: "blip", end: "alarm", kill: "up", ended:
  * keeping it, `onDone(made)` closes the panel, `alive()` says whether the panel is still open on
  * the pack it was made for (a build that finishes after another pack opened is dropped), and
  * `packOpen()` whether the editor still shows that pack (the recipe's files follow its design until
- * it doesn't).
+ * it doesn't). `lookRows()` gives the look's rows ({ settings, variants }, settings null while
+ * manifest.toml's can't be read), and `putSettings(rows)` (each in place of the row with its key, or
+ * at the end) and `dropSettings(keys)` change its settings: a settings recipe's rows follow its
+ * design as its files do.
  */
 export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, fonts, fileBytes, paths = () => [], sounds, addSounds,
-  canFire, fire, restart, tryDesign, onDone, alive = () => true, packOpen = () => true }) {
+  canFire, fire, restart, tryDesign, onDone, alive = () => true, packOpen = () => true,
+  lookRows = () => null, putSettings = () => {}, dropSettings = () => {} }) {
   let answers = recipe.start(ed().design);
   let parts = null; // the last build, as put in the design
   const builds = []; // the builds a kept state shows or whose files are in the pack, each once, oldest first
@@ -88,6 +93,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   });
   // The same parts and files: going back to answers brings back the build they made before.
   const sameBuild = (a, b) => KINDS.every((k) => canon(a[k]) === canon(b[k]))
+    && canon(a.settings ?? []) === canon(b.settings ?? []) && canon(a.patch ?? []) === canon(b.patch ?? [])
     && a.files.length === b.files.length && a.files.every((x, i) => x.path === b.files[i].path && sameBytes(x.data, b.files[i].data));
   // Whether a build of the recipe wrote these bytes at this path.
   const anyBuild = (path, bytes) => builds.some((b) => b.files.some((x) => x.path === path && sameBytes(bytes, x.data)));
@@ -162,6 +168,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return {
       elements: there("elements"), counters: there("counters"), rules: there("rules"),
       files: b.files.filter((x) => { const bytes = fileBytes(x.path); return bytes && anyBuild(x.path, bytes); }).map((x) => x.path),
+      ...(b.patch?.length ? { patch: b.patch } : {}),
+      ...(b.settings?.length ? { settings: b.settings.map((r) => r.key) } : {}),
     };
   }
 
@@ -198,11 +206,35 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     if (back.length) putFiles(back.map(({ path, data }) => ({ path, data })));
     if (gone.size) dropFiles([...gone]);
   }
+
+  /**
+   * Likewise the look's rows a settings build made (the `[[setting]]` tables): one the design no
+   * longer binds goes, if it is still as a build made it (Undo past the build, or an answer that
+   * doesn't want it); one the recipe took away comes back when the design binds it again (Redo).
+   * A row the author made, or changed on the Look tab, is never touched.
+   */
+  const droppedRows = new Map(); // key -> the row as the build made it, taken away by syncSettings
+  function syncSettings() {
+    const rows = lookRows()?.settings;
+    if (!rows || !builds.some((b) => b.settings?.length)) return;
+    const bound = new Set([...JSON.stringify(ed().design).matchAll(/"look":"([^"]+)"/g)].map((m) => m[1]));
+    const have = new Map(rows.map((r) => [r?.key, r]));
+    const drop = new Set();
+    for (const b of builds) for (const r of b.settings ?? []) {
+      const now = have.get(r.key);
+      if (now && !bound.has(r.key) && canon(now) === canon(r)) { drop.add(r.key); droppedRows.set(r.key, r); }
+    }
+    const add = [...droppedRows].filter(([k]) => bound.has(k) && !have.has(k)).map(([, r]) => r);
+    for (const r of add) droppedRows.delete(r.key);
+    if (drop.size) dropSettings([...drop]);
+    if (add.length) putSettings(add);
+  }
   const stopSync = ed().onChange((kind) => {
     if (kind !== "design") return;
     if (applying) return; // the rebuild records its state and brings its own files in
     track();
     syncFiles();
+    syncSettings();
     if (split && !finished && (splitShown !== splitOn() || (splitShown && splitRules && splitSaid !== splitNote()))) render(); // Undo past the split, or back; one of its rules deleted
     else if (!finished && tryBoard !== null && tryBoard !== hasBoard()) render(); // the board's group came back, or went
     else if (finished && madeWarn) { madeWarn.textContent = stillNamed(); madeWarn.hidden = !madeWarn.textContent; }
@@ -235,7 +267,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   let splitSaid = ""; // the note as drawn, so a rule deleted or brought back redraws it
   // The pack's grid fonts, less the one this recipe made (offered as its number style already).
   const packFonts = () => { const mine = ours()?.files || []; return fonts().map((f) => f.path).filter((p) => !mine.includes(p)); };
-  const problems = () => recipe.problems(answers);
+  const problems = () => {
+    const look = lookRows();
+    return recipe.problems(answers, { design: ed().design, before: ours(), look: look ? look.settings : [] });
+  };
 
   /**
    * When the answers took away a counter or layer an earlier build had (the arena's timer needs no
@@ -287,7 +322,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const from = ed().snapshot();
       const asked = JSON.stringify(answers);
       started++;
-      const made = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])), paths: paths() });
+      const made = await recipe.build(answers, ed().design, { before, fonts: Object.fromEntries(fonts().map((f) => [f.path, f])), paths: paths(), look: lookRows()?.settings ?? [] });
       if (g !== gen || !alive()) return;
       // The design changed while it was being made (an edit, Undo): make it again from the design now.
       if (ed().snapshot() !== from) { again(); return; }
@@ -301,6 +336,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       // a split's that Undo took back: Redo may bring it back as it was.
       for (const h of handed) if (!h.undone) for (const k of ["counters", "elements"]) for (const x of p[k]) h[k].delete(x.id);
       if (p.files.length) putFiles(p.files);
+      // Its look rows go in with it, so the bindings find them at once: where no row has the key, or
+      // in place of one another build made that is still as made (a name typed since, say).
+      if (p.settings?.length) {
+        const have = new Map((lookRows()?.settings ?? []).map((r) => [r?.key, r]));
+        const made = (r) => builds.some((b) => (b.settings ?? []).some((x) => x.key === r.key && canon(x) === canon(r)));
+        const add = p.settings.filter((r) => !have.has(r.key) || (canon(have.get(r.key)) !== canon(r) && made(have.get(r.key))));
+        for (const r of add) droppedRows.delete(r.key);
+        if (add.length) putSettings(add);
+      }
       trying = false; // the change's save runs the design on the stage again
       applying = true;
       try {
@@ -321,6 +365,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       remember(p); // also when the design held it already (no change)
       followSplits();
       syncFiles();
+      syncSettings();
       const splitNow = before?.changed ? firstOf(owner) : null;
       const splitNowRules = splitNow && !owner.elements.length ? owner.rules.map((r) => r.id) : null;
       parts = p;
@@ -1065,8 +1110,52 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     return rows;
   }
 
+  // ---- Player settings ---------------------------------------------------------------------------
+
+  const SETTINGS_QUESTIONS = {
+    parts: () => {
+      const list = settingParts(ed().design, ours());
+      if (!list.length) return [];
+      const pick = (p, k, text, why) => {
+        const c = el("input", { type: "checkbox", class: "c2-check", checked: !why && !!answers.picks[p.id]?.[k], disabled: !!why, "aria-label": `${p.id}: ${text}` });
+        c.addEventListener("change", () => set("picks", { ...answers.picks, [p.id]: { ...answers.picks[p.id], [k]: c.checked } }, { redraw: true }));
+        return el("label", { class: "c2-rinline" }, c, el("span", { textContent: text }), why ? el("span", { class: "muted", textContent: why }) : null);
+      };
+      return list.map((p) => field(p.id, el("div", {},
+        pick(p, "hide", "Players can hide it", p.canHide ? null : "it has a Shown while of yours"),
+        pick(p, "colour", p.colours.length > 1 ? `They can change the colours of its words (${p.colours.length} colours, a setting each)` : "They can change the colour of its words",
+          p.colours.length ? null : "none of its words has a hex colour of its own"))));
+    },
+    names: () => {
+      const look = lookRows();
+      const { keys } = settingKeys(ed().design, answers, ours(), look?.settings ?? []);
+      return settingWants(ed().design, answers, ours()).map((w) => {
+        const k = keys.get(w.id);
+        const what = w.type === "bool" ? `Hides ${w.part}` : `${w.part}'s colour${w.colour ? ` (${w.colour})` : ""}`;
+        if (k.reused) return field(what, el("span", { textContent: `“${k.name}”` }), `Your setting ${k.key}, used as it is: rename it on the Look tab.`);
+        return field(what, input({ type: "text", maxLength: SETTING_NAME.max, value: settingName(answers, w), "aria-label": `Name of the setting: ${what}` },
+          (v) => set("names", { ...answers.names, [w.id]: v })), `Its key is ${k.key}. ${SETTING_NAME.min} to ${SETTING_NAME.max} characters.`);
+      });
+    },
+    who: () => [
+      field("Who", seg("Who changes them", [
+        { id: "player", label: "Each player, for themselves" },
+        { id: "everyone", label: "The zone, for everyone" },
+      ], answers.who === "everyone" ? "everyone" : "player", (v) => set("who", v, { redraw: true })),
+      answers.who === "everyone"
+        ? "The zone sets them for every arena, and an arena's owner for theirs when the zone lets them. Players see them as set."
+        : "Each player sets them for themselves in the client, which suits what these do: a part hidden, words in a colour they read better. The zone and an arena's owner set the starting value."),
+    ],
+    try: () => [
+      el("p", { class: "c2-note", textContent: "The settings are on the Look tab now, like any you add there, and go into manifest.toml when you download." }),
+      canFire()
+        ? el("p", { class: "c2-note", textContent: "Flip them in the Try strip under the stage: it plays the look with the values you pick there." })
+        : el("p", { class: "c2-msg", textContent: "Turn on the live client to try them here: set the stage to Live client. The design is saved either way." }),
+    ],
+  };
+
   const QUESTIONS = { "hud-timer": TIMER_QUESTIONS, "streak-banner": BANNER_QUESTIONS, "team-scoreboard": SCORE_QUESTIONS, "kill-feed": FEED_QUESTIONS,
-    "event-sounds": EVENT_QUESTIONS, "ship-aura": AURA_QUESTIONS, "multi-kill": MULTI_QUESTIONS }[recipe.id] ?? {};
+    "event-sounds": EVENT_QUESTIONS, "ship-aura": AURA_QUESTIONS, "multi-kill": MULTI_QUESTIONS, "player-settings": SETTINGS_QUESTIONS }[recipe.id] ?? {};
 
   function bannerTry() {
     if (!canFire()) {

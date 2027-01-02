@@ -1,0 +1,268 @@
+// The Player settings recipe (recipes.js PLAYER_SETTINGS, its steps in recipe-page.js): the HUD parts
+// it offers, the look's [[setting]] rows it writes and the bindings that use them, a setting of the
+// author's it uses instead of adding another, keys that keep clear of the author's, its checks,
+// and, in the panel, its rows following the design through one undo step.
+// Run with: node --test tests/create/
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { page, installDocument, tick, El } from "./dom.mjs";
+import { PLAYER_SETTINGS, SETTING_NAME, settingParts, settingWants, settingsProblems, unpatch, applyRecipe, partIds } from "../../static/create/recipes.js";
+import { createRecipePanel } from "../../static/create/recipe-page.js";
+import { loadLook, LIMITS } from "../../static/create/look.js";
+import { Editor, runtimeNeeded } from "../../static/create/editor.js";
+import { BIND_RUNTIME } from "../../static/create/bind.js";
+
+// Whether runtime version `v` draws bindings.
+const drawsBindings = (v) => v.split(".").map(Number).reduce((c, n, i) => c || n - BIND_RUNTIME.split(".").map(Number)[i], 0) >= 0;
+import { BLANK_DESIGN } from "../../static/create/open.js";
+
+const build = (a, design, opts) => PLAYER_SETTINGS.build(a, design, opts);
+const answers = (over = {}) => ({ ...PLAYER_SETTINGS.start(), ...over });
+
+// Two HUD parts players can move (a timer with one colour of words, a feed with two), a HUD group
+// that isn't one, and a group on the map.
+const DESIGN = {
+  ...BLANK_DESIGN,
+  elements: [
+    { id: "timer", kind: "group", layer: "hud", x: 0, y: 0, panel: {} },
+    { id: "timer-box", kind: "rect", layer: "hud", parent: "timer", x: 0, y: 0, w: 40, h: 12, opts: { color: "#101010" } },
+    { id: "timer-text", kind: "text", layer: "hud", parent: "timer", x: 2, y: 2, text: "1:23", opts: { color: "#ffd040" } },
+    { id: "feed", kind: "group", layer: "hud", x: 0, y: 40, panel: {} },
+    { id: "feed-row", kind: "group", layer: "hud", parent: "feed", x: 0, y: 0 },
+    { id: "feed-who", kind: "text", layer: "hud", parent: "feed-row", x: 0, y: 0, text: "who", opts: { color: "#60E070" } },
+    { id: "feed-what", kind: "text", layer: "hud", parent: "feed-row", x: 20, y: 0, text: "what", opts: { color: "#FF6060" } },
+    { id: "feed-also", kind: "text", layer: "hud", parent: "feed", x: 0, y: 12, text: "again", opts: { color: "#60e070" } },
+    { id: "plain", kind: "text", layer: "hud", parent: "feed", x: 0, y: 24, text: "plain" },
+    { id: "loose", kind: "group", layer: "hud", x: 0, y: 80 },
+    { id: "map", kind: "group", layer: "world", x: 0, y: 0, panel: {} },
+  ],
+};
+const el = (design, id) => design.elements.find((e) => e.id === id);
+const clean = (look) => loadLook(look, null, []);
+
+test("it offers the HUD parts players can move, with the colours their words are drawn in", () => {
+  const parts = settingParts(DESIGN);
+  assert.deepEqual(parts.map((p) => [p.id, p.canHide, p.colours]), [
+    ["timer", true, ["#FFD040"]],
+    ["feed", true, ["#60E070", "#FF6060"]],
+  ]);
+  assert.deepEqual(parts[1].texts.map((t) => t.id), ["feed-who", "feed-what", "feed-also"], "words under its groups too; words with no colour of their own aren't");
+  const shown = { ...DESIGN, elements: DESIGN.elements.map((e) => (e.id === "timer" ? { ...e, shown_if: { look: "mode", equals: "hill", default: "hill" } } : e)) };
+  assert.equal(settingParts(shown)[0].canHide, false, "a Shown while of the author's stays theirs");
+  assert.deepEqual(settingWants(shown, answers({ picks: { timer: { hide: true } } })), []);
+});
+
+test("a build writes the settings and the bindings that use them, as the look's own checks take them", async () => {
+  const a = answers({ picks: { timer: { hide: true, colour: true }, feed: { colour: true } } });
+  const made = await build(a, DESIGN);
+  assert.deepEqual(made.settings, [
+    { key: "show_timer", type: "bool", name: "Show timer", default: true, player: true },
+    { key: "timer_colour", type: "color", name: "Timer colour", default: "#FFD040", player: true },
+    { key: "feed_colour", type: "color", name: "Feed colour 1", default: "#60E070", player: true },
+    { key: "feed_colour_2", type: "color", name: "Feed colour 2", default: "#FF6060", player: true },
+  ]);
+  assert.deepEqual(clean(made.settings).problems, []);
+  assert.deepEqual([made.elements, made.counters, made.rules, made.files], [[], [], [], []], "it puts no parts of its own in the design");
+  const d = applyRecipe(DESIGN, made);
+  assert.deepEqual(el(d, "timer").shown_if, { look: "show_timer", equals: true, default: true });
+  assert.deepEqual(el(d, "timer-text").opts.color, { look: "timer_colour", default: "#FFD040" });
+  assert.deepEqual(["feed-who", "feed-what", "feed-also"].map((id) => el(d, id).opts.color.look), ["feed_colour", "feed_colour_2", "feed_colour"]);
+  assert.equal(el(d, "timer-box").opts.color, "#101010", "only words take the colour");
+  assert.equal(el(d, "plain").opts, undefined);
+  assert.ok(drawsBindings(runtimeNeeded(d)), "bindings need the runtime that draws them");
+  assert.deepEqual(unpatch(d, made.patch), DESIGN, "its patch taken back is the design as it was");
+  assert.deepEqual(made.made.map((m) => m.what).slice(0, 2), ["The setting show_timer, “Show timer”: each player sets their own", "The setting timer_colour, “Timer colour”: each player sets their own"]);
+
+  const everyone = await build({ ...a, who: "everyone", names: { "show:timer": "  Timer on screen " } }, DESIGN);
+  assert.deepEqual(everyone.settings[0], { key: "show_timer", type: "bool", name: "Timer on screen", default: true }, "the zone's: no player key; the name trimmed");
+});
+
+test("a setting the author has with the key and type it wants is used as it is, not added again", async () => {
+  const theirs = [
+    { key: "show_timer", type: "bool", name: "Timer", default: false, player: true },
+    { key: "timer_colour", type: "text", name: "Timer words", default: "" },
+  ];
+  const a = answers({ picks: { timer: { hide: true, colour: true } } });
+  const made = await build(a, DESIGN, { look: theirs });
+  assert.deepEqual(made.settings.map((r) => r.key), ["timer_colour_2"], "show_timer is theirs; timer_colour is a text, so the colour takes a free key");
+  const d = applyRecipe(DESIGN, made);
+  assert.deepEqual(el(d, "timer").shown_if, { look: "show_timer", equals: true, default: false }, "with their default");
+  assert.equal(el(d, "timer-text").opts.color.look, "timer_colour_2");
+  assert.ok(made.made.some((m) => m.what === "Your setting show_timer, “Timer”, used as it is"));
+  assert.deepEqual(clean([...theirs, ...made.settings]).problems, []);
+  // Their name isn't the recipe's to check: an empty name typed for it changes nothing.
+  assert.deepEqual(settingsProblems({ ...a, names: { "show:timer": "" } }, { design: DESIGN, look: theirs }), {});
+});
+
+test("a second build takes back its own settings and bindings, and makes them again rather than reuse them", async () => {
+  const first = await build(answers({ picks: { timer: { hide: true, colour: true } } }), DESIGN);
+  const d1 = applyRecipe(DESIGN, first);
+  const look = [{ key: "other", type: "bool", name: "Other", default: true }, ...first.settings];
+  const a2 = answers({ picks: { timer: { hide: true } } });
+  const second = await build(a2, d1, { before: partIds(first), look });
+  assert.deepEqual(second.settings.map((r) => r.key), ["show_timer"], "its own, made again under the same key");
+  assert.ok(!second.made.some((m) => /used as it is/.test(m.what)));
+  const d2 = applyRecipe(d1, second, partIds(first));
+  assert.equal(el(d2, "timer-text").opts.color, "#ffd040", "the colour it no longer binds is as it was");
+  assert.deepEqual(el(d2, "timer").shown_if, { look: "show_timer", equals: true, default: true });
+  assert.deepEqual(settingParts(d2, partIds(second))[0].canHide, true, "its own Shown while doesn't count as the author's");
+});
+
+test("a field changed by hand since a build is the author's: taking the build back leaves it", async () => {
+  const made = await build(answers({ picks: { timer: { hide: true, colour: true } } }), DESIGN);
+  const d = applyRecipe(DESIGN, made);
+  el(d, "timer-text").opts.color = "#00FF00";
+  const back = unpatch(d, made.patch);
+  assert.equal(el(back, "timer-text").opts.color, "#00FF00");
+  assert.equal(el(back, "timer").shown_if, undefined);
+});
+
+test("its checks: something to change, names players can tell apart, and the look's count", () => {
+  const p = (a, ctx = {}) => settingsProblems(answers(a), { design: DESIGN, look: [], ...ctx });
+  assert.deepEqual(settingsProblems(answers()), {}, "nothing to check against without the design");
+  assert.match(p({}).parts, /^Pick something players can change\.$/);
+  assert.match(settingsProblems(answers(), { design: BLANK_DESIGN, look: [] }).parts, /no HUD part players can move yet/);
+  assert.match(p({ picks: { timer: { hide: true } } }, { look: null }).parts, /manifest\.toml's settings can't be read/);
+  assert.deepEqual(p({ picks: { timer: { hide: true } } }), {});
+  assert.deepEqual(p({ picks: { gone: { hide: true }, timer: { hide: true } } }), {}, "a part the design no longer has asks for nothing");
+  const one = { picks: { timer: { hide: true } } };
+  assert.match(p({ ...one, names: { "show:timer": "  " } }).names, new RegExp(`^Each name is ${SETTING_NAME.min} to ${SETTING_NAME.max} characters long\\.$`));
+  assert.equal(p({ ...one, names: { "show:timer": "x".repeat(SETTING_NAME.max) } }).names, undefined);
+  assert.ok(p({ ...one, names: { "show:timer": "x".repeat(SETTING_NAME.max + 1) } }).names);
+  assert.equal(p({ picks: { timer: { hide: true, colour: true } }, names: { "show:timer": "Timer", "colour:timer:#FFD040": "timer " } }).names,
+    "Two settings are called “timer”: give each its own name, so players can tell them apart.");
+  const full = (n) => Array.from({ length: n }, (_, i) => ({ key: `s${i}`, type: "bool", name: `S${i}`, default: true }));
+  assert.equal(p(one, { look: full(LIMITS.settings - 1) }).parts, undefined, "the last one fits");
+  assert.equal(p(one, { look: full(LIMITS.settings) }).parts,
+    `The look holds ${LIMITS.settings} settings at most, and this makes ${LIMITS.settings + 1}: pick fewer, or delete some on the Look tab.`);
+  assert.equal(p({ picks: { timer: { hide: true }, feed: { hide: true } } }, { look: full(LIMITS.settings - 1) }).parts,
+    `The look holds ${LIMITS.settings} settings at most, and this makes ${LIMITS.settings + 1}: pick fewer, or delete some on the Look tab.`);
+  assert.equal(p(one, { look: [...full(LIMITS.settings - 1), { key: "show_timer", type: "bool", name: "T", default: true }] }).parts, undefined,
+    "a setting it uses adds nothing");
+});
+
+// ---- in the panel ----------------------------------------------------------------------------------
+
+let undoDoc = () => {};
+after(() => undoDoc());
+Object.defineProperty(El.prototype, "style", { configurable: true, get() { return (this._style ??= {}); } });
+
+/** The recipe's panel on DESIGN, its look rows in `look` (the author's first), as the editor page gives them. */
+function panel(look = []) {
+  undoDoc();
+  const { el: make, body, $ } = page(["e-recipe"]);
+  undoDoc = installDocument(body);
+  const ed = new Editor(structuredClone(DESIGN));
+  const rows = { now: structuredClone(look) };
+  const p = createRecipePanel({
+    el: make, host: $("e-recipe"), recipe: PLAYER_SETTINGS, ed: () => ed,
+    putFiles() {}, dropFiles() {}, fonts: () => [], fileBytes: () => undefined, sounds: () => [], addSounds: async () => [],
+    canFire: () => false, fire() {}, restart() {}, tryDesign() {}, onDone() {},
+    lookRows: () => ({ settings: rows.now, variants: null }),
+    putSettings: (add) => {
+      for (const r of structuredClone(add)) { const i = rows.now.findIndex((x) => x.key === r.key); if (i >= 0) rows.now[i] = r; else rows.now.push(r); }
+    },
+    dropSettings: (keys) => { rows.now = rows.now.filter((r) => !keys.includes(r.key)); },
+  });
+  const host = $("e-recipe");
+  const settle = async () => { await tick(); await p.settled(); await tick(); };
+  const tickBox = async (label) => { const c = host.labelled(label); c.checked = true; await c.fire("change"); await settle(); };
+  const keys = () => rows.now.map((r) => r.key);
+  return { p, ed, rows, host, settle, tickBox, keys };
+}
+
+test("in the panel its rows go in with its answers, and the whole run is one undo step", async () => {
+  const theirs = { key: "show_feed", type: "bool", name: "Feed", default: true, player: true };
+  const t = panel([theirs]);
+  await t.settle();
+  assert.deepEqual(t.keys(), ["show_feed"], "nothing picked: nothing made");
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("timer: They can change the colour of its words");
+  await t.tickBox("feed: Players can hide it");
+  assert.deepEqual(t.keys(), ["show_feed", "show_timer", "timer_colour"], "show_feed is theirs: used, not added again");
+  assert.deepEqual(el(t.ed.design, "feed").shown_if, { look: "show_feed", equals: true, default: true });
+  assert.ok(drawsBindings(t.ed.design.runtime), "moved to a runtime that draws bindings");
+  t.ed.undo();
+  assert.deepEqual(t.ed.design, DESIGN, "one Undo takes the whole run back");
+  assert.deepEqual(t.rows.now, [theirs], "and its rows, but never the author's");
+  t.ed.redo();
+  assert.deepEqual(t.keys(), ["show_feed", "show_timer", "timer_colour"], "Redo brings them back");
+  assert.equal(el(t.ed.design, "timer-text").opts.color.look, "timer_colour");
+});
+
+test("in the panel a row the author changed on the Look tab stays, and an answer taken back takes its row", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("timer: They can change the colour of its words");
+  const box = t.host.labelled("timer: They can change the colour of its words");
+  box.checked = false;
+  await box.fire("change");
+  await t.settle();
+  assert.deepEqual(t.keys(), ["show_timer"], "the colour it no longer wants goes");
+  assert.equal(el(t.ed.design, "timer-text").opts.color, "#ffd040");
+  t.rows.now[0].name = "Timer shown";
+  await t.p.settled();
+  const name = "Name of the setting: Hides timer";
+  assert.ok(t.host.labelled(name) === null, "still on the first step");
+  t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === "Next").click();
+  const input = t.host.labelled(name);
+  input.value = "Show the clock";
+  await input.fire("input");
+  await t.settle();
+  assert.equal(t.rows.now[0].name, "Timer shown", "a name typed in the recipe doesn't overwrite the author's");
+  t.ed.undo();
+  assert.deepEqual(t.keys(), ["show_timer"], "changed by hand: the author's now");
+});
+
+test("in the panel the names step names each new setting, and a setting of the author's keeps its own", async () => {
+  const t = panel([{ key: "show_timer", type: "bool", name: "Timer", default: true }]);
+  await t.settle();
+  const next = () => t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === "Next");
+  const title = () => t.host.all().find((x) => x.tagName === "H2")?.textContent;
+  assert.ok(next().disabled, "nothing picked holds Next");
+  assert.match(t.host.textContent, /Pick something players can change\./);
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("timer: They can change the colour of its words");
+  await next().click();
+  assert.equal(title(), "2. What they're called");
+  assert.match(t.host.textContent, /Your setting show_timer, used as it is: rename it on the Look tab\./);
+  const name = t.host.labelled("Name of the setting: timer's colour (#FFD040)");
+  assert.equal(name.value, "Timer colour");
+  assert.equal(name.maxLength, SETTING_NAME.max);
+  assert.match(t.host.textContent, /Its key is timer_colour\./);
+  name.value = "";
+  await name.fire("input");
+  await t.settle();
+  assert.ok(next().disabled);
+  assert.match(t.host.textContent, /Each name is 1 to 40 characters long\./);
+  assert.deepEqual(t.keys(), ["show_timer", "timer_colour"], "a build that can't be made leaves the last one");
+  name.value = "Clock colour";
+  await name.fire("input");
+  await t.settle();
+  assert.equal(t.rows.now[1].name, "Clock colour", "its own row, in its place");
+  assert.deepEqual(t.keys(), ["show_timer", "timer_colour"]);
+  await next().click();
+  assert.equal(title(), "3. Who changes them");
+  assert.equal(t.rows.now[1].player, true, "each player's, to start with");
+  await t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent === "The zone, for everyone").click();
+  await t.settle();
+  assert.equal(t.rows.now[1].player, undefined);
+  assert.match(t.host.textContent, /The zone sets them for every arena/);
+  await next().click();
+  assert.match(t.host.textContent, /Turn on the live client to try them here/);
+});
+
+test("in the panel a design with no HUD part players can move says how to make one", async () => {
+  undoDoc();
+  const { el: make, body, $ } = page(["e-recipe"]);
+  undoDoc = installDocument(body);
+  const ed = new Editor(structuredClone(BLANK_DESIGN));
+  createRecipePanel({
+    el: make, host: $("e-recipe"), recipe: PLAYER_SETTINGS, ed: () => ed,
+    putFiles() {}, dropFiles() {}, fonts: () => [], fileBytes: () => undefined, sounds: () => [], addSounds: async () => [],
+    canFire: () => false, fire() {}, restart() {}, tryDesign() {}, onDone() {}, lookRows: () => ({ settings: [], variants: null }),
+  });
+  await tick();
+  assert.match($("e-recipe").textContent, /The design has no HUD part players can move yet\./);
+});

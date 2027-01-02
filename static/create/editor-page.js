@@ -13,7 +13,7 @@ import { packBytes } from "./open.js";
 import { createTryLook } from "./try-look.js";
 import { createTrySkin, sceneFor, tryThenShow, NO_HOOK, cantRun } from "./try-skin.js";
 import { createRecipePanel } from "./recipe-page.js";
-import { recipeById } from "./recipes.js";
+import { recipeById, PLAYER_SETTINGS } from "./recipes.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS,
   GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower, createScenePicker } from "./stage.js";
 import { createWhenView } from "./when-page.js";
@@ -513,6 +513,10 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         renderLayers();
       },
       fonts: () => imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok),
+      // A settings recipe's rows go in and out as the Look tab's own changes do; Layers' badges follow.
+      lookRows: () => lookView.tables(),
+      putSettings: (rows) => { lookView.changeSettings({ add: rows }); renderLayers(); },
+      dropSettings: (keys) => { lookView.changeSettings({ drop: keys }); renderLayers(); },
       fileBytes: (path) => session.files.find((f) => f.path === path)?.data,
       sounds: () => session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)),
       addSounds: (list) => addSounds(list),
@@ -1590,6 +1594,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     },
     captureStage: () => captureLook(),
     packFiles: () => filesNow(),
+    // The Player settings recipe, on the design: it writes its settings here.
+    onPlayerSettings: () => {
+      recipe = startRecipe(PLAYER_SETTINGS);
+      setTab("design");
+    },
   });
   const when = createWhenView({
     $, el, ed: () => ed,
