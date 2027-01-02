@@ -71,6 +71,7 @@ textarea.rm-input { resize: vertical; }
 .rm-board .card.declined .note { border-left-color: var(--err); background: var(--err-dim); }
 .rm-board .card .by, .rm-board .card .dups { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .rm-board .card .author { color: var(--ink); }
+.rm-board .card a.author:hover { color: var(--signal); text-decoration: underline; }
 .rm-board .card .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
 .rm-board .votes { display: inline-flex; align-items: center; gap: 4px; }

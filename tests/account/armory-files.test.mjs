@@ -491,7 +491,12 @@ test("the Foundry: a kind filter lists shared files with previews; keep a copy a
   assert.equal(root.querySelector("#fd-feature-field").hidden, true, "the bundle filter is for game modes");
   assert.equal(root.querySelector("#fd-modes-h")._text, "Maps");
   const card = root.querySelector(".fd-filecard");
-  assert.match(card.querySelector(".fd-meta")._text, /^Made by Lyra · a map · 900 bytes · shared /);
+  assert.match(card.querySelector(".fd-meta").textContent, /^Made by Lyra · a map · 900 bytes · shared /);
+  // who made it links to their profile (website#639), the name in a <bdi>
+  const by = card.querySelector(".fd-meta").querySelector(".fd-by");
+  assert.equal(by.href, "/pilot/?name=Lyra");
+  assert.equal(by.children[0].tagName, "BDI");
+  assert.equal(by.textContent, "Lyra");
   assert.ok(card.querySelector("canvas"), "drawn from the shared bytes");
   await card.button("Download").click();
   await settle();

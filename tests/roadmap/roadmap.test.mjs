@@ -386,3 +386,18 @@ test("matches, sortCards and call, on their own", async () => {
   const ok = await call("/remove", { id: 1 }, router({ "POST /api/board/remove": [200, { message: "Removed." }] }));
   assert.deepEqual(ok, { ok: true, message: "Removed." });
 });
+
+test("a card's author links to their profile; a name that changed hands stays plain text (website#639)", async () => {
+  const board = BOARD({ cards: [CARD(1, { author: "Nova" }), CARD(2, { author: "Vega", author_linked: false })] });
+  const { card } = await open({}, { board });
+  const by = card(1).querySelector(".author");
+  assert.equal(by.tagName, "A");
+  assert.equal(by.href, "/pilot/?name=Nova");
+  assert.equal(by.children[0].tagName, "BDI");
+  assert.equal(by.children[0]._text, "Nova");
+  const plain = card(2).querySelector(".author");
+  assert.equal(plain.tagName, "SPAN", "not pointed at whoever holds the name now");
+  assert.equal(plain.href, undefined);
+  assert.equal(plain.textContent, "Vega");
+  assert.match(card(2).querySelector(".by").textContent, /^by Vega · /);
+});

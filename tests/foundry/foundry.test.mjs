@@ -150,6 +150,11 @@ test("browse: a card per shared mode with its picture, maker and feature; the fi
   const c = card("Lava vs Ice");
   assert.equal(c.querySelector("img").getAttribute("src"), "/static/modes/ctf.svg");
   assert.match(c.textContent, /Made by Lyra · for Capture the flag 0\.2\.0/);
+  // who made it links to their profile (website#639), the name in a <bdi>
+  const by = c.querySelector(".fd-by");
+  assert.equal(by.href, "/pilot/?name=Lyra");
+  assert.equal(by.children[0].tagName, "BDI");
+  assert.equal(by.children[0]._text, "Lyra");
   assert.deepEqual(root.querySelector("#fd-feature").children.map((o) => o.value), ["", "foundation.ctf", "foundation.duel"], "features owners can add, by name; not the HUD");
   assert.match(card("My own duel").textContent, /Yours/);
   assert.equal(card("My own duel").button("Add to my game modes"), null);
@@ -242,6 +247,7 @@ test("an address with #item= shows that one first; one that's gone says so", asy
   const { root, card } = await open({}, "#item=F2");
   assert.equal(root.querySelector("#fd-one").hidden, false);
   assert.ok(card("Five lives", "#fd-item"));
+  assert.equal(card("Five lives", "#fd-item").querySelector(".fd-by").href, "/pilot/?name=Lyra", "the opened item links who made it");
   const gone = await open({}, "#item=Nope");
   assert.equal(gone.root.querySelector("#fd-one").hidden, true);
   assert.match(gone.root.querySelector("#fd-msg")._text, /isn't in the Foundry any more/);
