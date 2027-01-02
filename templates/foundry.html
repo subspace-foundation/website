@@ -22,7 +22,7 @@
       <p class="hint">Share your own from <a class="link" href="/armory/">My Armory</a> or from the game mode wizard. Staff take down what breaks the rules; report anything that should go.</p>
       <div class="field fd-filter">
         <label for="fd-kind">Category</label>
-        <span class="select-wrap"><select id="fd-kind" class="select"><option value="mode">Game modes</option><option value="map">Maps</option><option value="tileset">Tilesets</option><option value="graphic:ships">Ships</option><option value="graphic:weapons">Weapons</option><option value="graphic:items">Items</option><option value="graphic:effects">Effects</option><option value="graphic:mapart">Map art</option><option value="graphic:hud">Screen and HUD</option><option value="graphic:other">Other graphics</option><option value="graphic">All graphics</option><option value="banner">Banners</option><option value="namefx">Name effects</option></select></span>
+        <span class="select-wrap"><select id="fd-kind" class="select"><option value="all">Everything</option><option value="mode">Game modes</option><option value="map">Maps</option><option value="tileset">Tilesets</option><option value="graphic:ships">Ships</option><option value="graphic:weapons">Weapons</option><option value="graphic:items">Items</option><option value="graphic:effects">Effects</option><option value="graphic:mapart">Map art</option><option value="graphic:hud">Screen and HUD</option><option value="graphic:other">Other graphics</option><option value="graphic">All graphics</option><option value="banner">Banners</option><option value="namefx">Name effects</option></select></span>
       </div>
       <div class="field fd-filter" id="fd-sheet-field" hidden>
         <label for="fd-sheet">Kind</label>
@@ -32,6 +32,7 @@
         <label for="fd-feature">Show</label>
         <span class="select-wrap"><select id="fd-feature" class="select"><option value="">Every game mode</option></select></span>
       </div>
+      <p class="fd-byline" id="fd-byline" hidden></p>
       <p class="hint" id="fd-empty" hidden>Nothing shared here yet.</p>
       <ul class="fd-list" id="fd-list"></ul>
       <div class="acts fd-pager">
