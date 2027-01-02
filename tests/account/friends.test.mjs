@@ -753,4 +753,31 @@ test("an ask's own answer stays when its follow-up read finds the chosen name go
   await settle();
   assert.equal(p.$("#fr-msg").textContent,
     "Asked Comet to be friends. Star is no longer one of your pilot names. Choose which name asks.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "ok");
+});
+
+test("the notice joins a change's answer only while that answer still shows", async () => {
+  let me = ME2, release;
+  const gate = new Promise((r) => { release = r; });
+  const base = routes({
+    "GET /api/me/friends": [200, LIST], "GET /api/me": [200, () => me],
+    "DELETE /api/me/friends/Rigel?as=Nova": [200, { message: "Your request to Rigel is withdrawn." }],
+  });
+  let hold = false;
+  const f = async (path, init = {}) => {
+    if (hold && path === "/api/me/friends" && (init.method || "GET") === "GET") await gate;
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  p.$("#fr-as").value = "Star";
+  me = { names: [{ name: "Nova", created_at: 1 }, { name: "Orbit", created_at: 3 }] };
+  hold = true;
+  buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click();
+  await settle(5); // the withdraw has answered; its follow-up read waits
+  p.$("#fr-name").value = "";
+  await p.$("#fr-add").fire("submit"); // "Type a pilot name first." meanwhile
+  release();
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent, "Star is no longer one of your pilot names. Choose which name asks.");
+  assert.equal(p.$("#fr-msg").dataset.kind, "info");
 });
