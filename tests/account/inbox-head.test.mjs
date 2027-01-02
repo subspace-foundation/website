@@ -321,7 +321,7 @@ test("a pop-up stays while the pointer is on it or it has the focus", async () =
 });
 
 for (const status of [401, 404]) {
-  test(`a ${status} hides the key and the menu's Inbox, and stops asking`, async () => {
+  test(`a ${status} hides the key and the menu's Inbox, and stops asking until the page comes back into view`, async () => {
     const h = header();
     const link = new El("a", h.doc);
     link.className = "acct-inbox";
@@ -340,9 +340,19 @@ for (const status of [401, 404]) {
     assert.equal(link.hidden, true);
     intervals[0]();
     await k.check();
-    h.doc.listeners.visibilitychange[0]();
     await settle(4);
     assert.equal(f.calls.length, 2, "no more checks");
+    h.doc.listeners.visibilitychange[0]();
+    await settle(4);
+    assert.equal(f.calls.length, 3, "one more, coming back into view");
+    intervals[0]();
+    await settle(4);
+    assert.equal(f.calls.length, 3, "refused again: stopped again");
+    n = 0;
+    h.doc.listeners.visibilitychange[0]();
+    await settle(4);
+    assert.equal(h.key.hidden, false, "signed in again elsewhere: back");
+    assert.equal(link.hidden, false);
   });
 }
 
@@ -367,4 +377,32 @@ test("a 429 waits as long as Retry-After says, or one round without it", async (
   t += 1;
   await s.k.check();
   assert.equal(s.f.calls.length, 4);
+});
+
+test("a 429 with Retry-After 0 may ask again at once", async () => {
+  let n = 0;
+  const s = await start(at0(() => (n++ === 1 ? [429, {}, { "Retry-After": "0" }] : count())), { now: () => 5000 });
+  await s.k.check();
+  await s.k.check();
+  assert.equal(s.f.calls.length, 3);
+});
+
+test("a pointer leaving a pop-up it never entered changes nothing; a dismissed one stays gone", async () => {
+  let n = 0;
+  const s = await start(at0(() => (n++ ? count({ messages: 1 }) : count())));
+  await s.k.check();
+  const [t] = s.toasts();
+  await t.fire("pointerleave");
+  await t.fire("pointerleave");
+  s.timers[0].fn();
+  assert.match(t.className, /gone/, "not held by leaves alone");
+  let m = 0;
+  const d = await start(at0(() => (m++ ? count({ messages: 1 }) : count())));
+  await d.k.check();
+  const [u] = d.toasts();
+  await u.fire("focusin");
+  await u.children[1].click();
+  await u.fire("focusout");
+  for (const x of d.timers) x.fn();
+  assert.equal(d.toasts().length, 0);
 });

@@ -43,7 +43,10 @@ test("words and paths", () => {
   const day = Date.UTC(2027, 0, 5, 15, 4) / 1000, now = Date.UTC(2027, 0, 9) ;
   const local = (o) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", ...o }).format(new Date(day * 1000));
   assert.equal(stampWords(day, now, "en-US"), local({}));
-  assert.match(stampWords(day, now, "en-US"), /^Jan \d+, \d+:04\s[AP]M$/, "the date and the time of day");
+  assert.match(stampWords(day, now, "en-US"), /^Jan \d+, \d+:\d\d\s[AP]M$/, "the date and the time of day");
+  // the year goes by the pilot's own calendar: late on 31 Dec to just after midnight
+  const eve = new Date(2026, 11, 31, 22, 0).getTime() / 1000, after = new Date(2027, 0, 1, 0, 30).getTime();
+  assert.match(stampWords(eve, after, "en-US"), /^Dec 31, 2026, 10:00\s?PM$/);
   assert.equal(stampWords(day, Date.UTC(2028, 1, 1), "en-US"), local({ year: "numeric" }));
   assert.match(stampWords(day, Date.UTC(2028, 1, 1), "en-US"), /2027/);
   assert.match(stampWords(NOW - 7300, NOW * 1000, "en-US"), /:\d\d\s[AP]M$/, "two hours ago has its time too");
@@ -876,4 +879,90 @@ test("a send that goes after the pilot went elsewhere takes its text out of that
   await line(0).click();
   await settle();
   assert.equal($("#ib-text").value, "", "sent, so not left to go again");
+});
+
+test("a send that fails while another conversation is on its way is said there too when it's opened again", async () => {
+  let answer, vega;
+  const f = routes({ ...two(),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+    "GET /api/me/messages?message=50": () => new Promise((r) => { vega = r; }),
+  });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  const opening = line(1).click();
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "" } }]);
+  await going;
+  await settle();
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./, "under Rigel while it shows");
+  vega(thread({ with: "Vega", messages: [msg({ id: 50, text: "from Vega" })] }));
+  await opening;
+  await settle();
+  assert.equal($("#ib-msg").textContent, "");
+  await line(0).click();
+  await settle();
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
+  assert.equal($("#ib-text").value, "to Rigel");
+});
+
+test("what was typed after a message went stays, without the message", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "hello";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  $("#ib-text").value = "hello there";
+  answer([200, { message: 70, sent: msg({ id: 70, text: "hello" }) }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-text").value, "there");
+});
+
+test("the same failure twice in a row is announced twice", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  const said = [];
+  for (let i = 0; i < 2; i++) {
+    await line(0).click();
+    await settle();
+    $("#ib-text").value = "to Rigel";
+    const going = $("#ib-compose").fire("submit");
+    await settle();
+    await line(1).click();
+    await settle();
+    answer([429, { error: { code: "message_limit", message: "" } }]);
+    await going;
+    await settle();
+    said.push($("#ib-live").textContent);
+  }
+  assert.notEqual(said[0], said[1]);
+  assert.equal(said[0].trim(), said[1].trim());
+});
+
+test("a failure said under its own conversation isn't said again after leaving and coming back", async () => {
+  const f = routes({ ...two(), "POST /api/me/messages": [429, { error: { code: "message_limit", message: "" } }] });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
+  await line(1).click();
+  await settle();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-msg").textContent, "");
+  assert.equal($("#ib-text").value, "to Rigel", "its text kept");
 });

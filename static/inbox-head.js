@@ -162,7 +162,9 @@ export function mount(doc = document, env = {}) {
 
   win.foundationCheckInbox = check;
   every(() => void check(), CHECK_MS);
-  doc.addEventListener?.("visibilitychange", () => { if (!doc.hidden) void check(); });
+  // coming back into view asks once more, even after a 401 or 404: the pilot may have signed in
+  // again elsewhere, or the service come back; a refusal stops it again
+  doc.addEventListener?.("visibilitychange", () => { if (!doc.hidden) { stopped = false; void check(); } });
   const first = check();
   return { check, first };
 }

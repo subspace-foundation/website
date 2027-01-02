@@ -86,7 +86,8 @@ export function mount(doc = document, env = {}) {
   const bdi = (text) => el("bdi", "", text);
   const say = (text, kind = "err") => { const m = $("#ib-msg"); m.textContent = text || ""; m.dataset.kind = text ? kind : ""; };
   const setCount = (node, n) => { node.hidden = !n; node.textContent = n ? String(n) : ""; };
-  const live = (text) => { $("#ib-live").textContent = text; };
+  // the same words twice in a row differ by a space, so they are announced again
+  const live = (text) => { const l = $("#ib-live"); l.textContent = l.textContent === text ? text + "\u00a0" : text; };
   const convKey = (c) => [c.as, c.with, c.linked].map(String).join("\u0000").toLowerCase();
   const sameConv = (a, b) => !!a && !!b && convKey(a) === convKey(b);
   // the same pilot pair, whatever its `linked`: what keeps the focus on a redraw
@@ -104,6 +105,13 @@ export function mount(doc = document, env = {}) {
   // what is typed in each conversation, and the words of a send that failed there after the
   // pilot had gone elsewhere, by pilot pair
   const drafts = new Map(), failed = new Map();
+  // conversations being read whole: until they answer, the one shown may not stay
+  let opening = 0;
+  /** `value` less the start that was `sent` (what was typed after it stays). */
+  function unsent(value, sent) {
+    const v = String(value || "").trimStart();
+    return v.startsWith(sent) ? v.slice(sent.length).trimStart() : value;
+  }
   /** Leaves the open conversation: what its box holds is kept for it. */
   function keepDraft() {
     if (open) drafts.set(pairKey(open), $("#ib-text").value);
@@ -299,7 +307,10 @@ export function mount(doc = document, env = {}) {
   async function openThread(by, { older = false, quiet = false } = {}) {
     const mine = quiet ? null : ++openTicket;
     const was = open, before = merges;
+    const whole = !quiet && !older;
+    if (whole) opening++;
     const r = await call(threadPath(by, older ? open && open.oldest : null));
+    if (whole) opening--;
     if (r.status === 401 && (quiet || mine === openTicket)) return signedOut();
     if (quiet) {
       if (sameConv(open, was) && r.ok && r.data) {
@@ -370,6 +381,8 @@ export function mount(doc = document, env = {}) {
     if (!r.ok || !r.data || !r.data.sent) {
       // under its own conversation, with its text kept there
       const words = `Not sent to ${to.with}. ${messageFor(r)}`;
+      // another conversation may be on its way to replace this one: kept for this one too
+      if (here && opening) failed.set(k, words);
       if (here) { say(words); $("#ib-msg").focus(); return; }
       failed.set(k, words);
       if (!(drafts.get(k) || "").trim()) drafts.set(k, text);
@@ -377,8 +390,8 @@ export function mount(doc = document, env = {}) {
       return;
     }
     // what was typed while it went stays in the box
-    if (here && $("#ib-text").value.trim() === text) $("#ib-text").value = "";
-    if (!here && (drafts.get(k) || "").trim() === text) drafts.delete(k);
+    if (here) $("#ib-text").value = unsent($("#ib-text").value, text);
+    if (!here && drafts.has(k)) drafts.set(k, unsent(drafts.get(k), text));
     if (here) say("");
     // shown only in its own conversation: the pilot may have opened another meanwhile
     if (here) {

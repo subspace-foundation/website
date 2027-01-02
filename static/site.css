@@ -1645,9 +1645,8 @@ img.thumb.shot { display: block; object-fit: cover; image-rendering: auto; }
   display: grid; gap: 8px; width: min(340px, calc(100vw - 32px));
   pointer-events: none; /* there on every page, empty until a pop-up */
 }
-.toast { pointer-events: auto; }
 .toast {
-  position: relative;
+  position: relative; pointer-events: auto;
   background: var(--raised); border: 1px solid var(--line-2); border-left: 3px solid var(--signal);
   border-radius: var(--r-l); box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
   transition: opacity .6s ease;

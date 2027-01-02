@@ -104,7 +104,7 @@
     }
   }
   // Once signed in, the key opens a menu of the player's own pages (My arenas, My zones, My Armory,
-  // Account) and Sign out, so each is two clicks from any page. Signed in or not is read at each
+  // Inbox, Friends, Account) and Sign out, so each is two clicks from any page. Signed in or not is read at each
   // click: the account module may set the key back to Sign in, and then the key is a plain link.
   const acctMenu = $("#acct-menu");
   if (acctKey && acctMenu) {
