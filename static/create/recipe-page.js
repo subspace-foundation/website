@@ -1353,6 +1353,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     for (const m of b?.made ?? []) {
       if (m.key && !rowKeys.has(m.key)) continue;
       if (m.bound && !m.bound.some((p) => patchHolds(d, p))) continue;
+      const changed = m.bound && !m.key ? [...new Set(m.bound.filter((p) => !patchHolds(d, p) && has.elements.has(p.id)).map((p) => p.id))] : [];
+      if (changed.length) { out.push({ ...m, what: `${m.what} (since changed by hand: ${changed.join(", ")})` }); continue; }
       if (m.file) {
         const bytes = fileBytes(m.file);
         if (!bytes || !anyBuild(m.file, bytes)) continue;

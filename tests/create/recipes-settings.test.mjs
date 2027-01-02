@@ -526,3 +526,27 @@ test("Back to the editor after Undo names what the design shows now", async () =
   await t.click("Back to the editor");
   assert.deepEqual(t.log.done.made, [], "Undo took the setting and its binding back: nothing to name");
 });
+
+test("the Made list follows the design: a reused setting goes with its binding, a key order changes nothing, and a text changed by hand is named", async () => {
+  const reuse = panel([{ key: "show_timer", type: "bool", name: "Timer", default: true }]);
+  await reuse.settle();
+  await reuse.tickBox("timer: Players can hide it");
+  reuse.ed.undo();
+  await reuse.settle();
+  await reuse.click("Back to the editor");
+  assert.deepEqual(reuse.log.done.made, [], "the author's row stays, but the design no longer uses it");
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.tickBox("feed: They can change the colours of its words (2 colours, a setting each)");
+  // The same Shown while written in another key order, and one of two texts set back by hand.
+  t.ed.change((d) => {
+    d.elements.find((e) => e.id === "timer").shown_if = { default: true, equals: true, look: "show_timer" };
+    d.elements.find((e) => e.id === "feed-also").opts.color = "#000000";
+  });
+  await t.settle();
+  await t.click("Back to the editor");
+  const what = t.log.done.made.map((m) => m.what);
+  assert.ok(what.includes("timer, drawn only while show_timer is on"), "the same binding, in another order");
+  assert.ok(what.some((w) => /^feed-who, feed-also: their colour from feed_colour \(since changed by hand: feed-also\)$/.test(w)), what.join(" | "));
+});

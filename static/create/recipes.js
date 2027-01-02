@@ -1762,7 +1762,7 @@ const fieldOf = (e, path) => path.split(".").reduce((o, k) => (o && typeof o ===
 /** Whether `design` still holds one of a build's patch entries ({ id, path, value }) as it made it. */
 export const patchHolds = (design, p) => {
   const e = (design.elements || []).find((x) => x.id === p.id);
-  return !!e && JSON.stringify(fieldOf(e, p.path)) === JSON.stringify(p.value);
+  return !!e && canonOf(fieldOf(e, p.path)) === canonOf(p.value);
 };
 function putField(e, path, v) {
   const ks = path.split(".");
@@ -1963,16 +1963,18 @@ export const PLAYER_SETTINGS = {
     for (const w of settingWants(base, a)) {
       const k = keys.get(w.id);
       const p = parts.get(w.part);
-      if (k.reused) made.push({ what: `Your setting ${k.key}, “${k.name}”, used as it is`, where: "Look tab, Settings", key: k.key });
+      const reused = (bound) => { if (k.reused) made.push({ what: `Your setting ${k.key}, “${k.name}”, used as it is`, where: "Look tab, Settings", key: k.key, bound }); };
       if (w.type === "bool") {
         const g = base.elements.find((e) => e.id === p.id);
         const entry = { id: p.id, path: "shown_if", value: { look: k.key, equals: true, default: k.default }, was: g.shown_if };
         patch.push(entry);
+        reused([entry]);
         made.push({ what: `${p.id}, drawn only while ${k.key} is on`, where: "Design tab: its Shown while", ids: [["elements", p.id]], bound: [entry] });
       } else {
         const texts = p.texts.filter((t) => t.opts.color.toUpperCase() === w.colour);
         const entries = texts.map((t) => ({ id: t.id, path: "opts.color", value: { look: k.key, default: k.default }, was: t.opts.color }));
         patch.push(...entries);
+        reused(entries);
         made.push({ what: `${texts.map((t) => t.id).join(", ")}: ${texts.length > 1 ? "their" : "its"} colour from ${k.key}`, where: "Design tab: Colour", ids: texts.map((t) => ["elements", t.id]), bound: entries });
       }
     }
