@@ -97,10 +97,6 @@ export function skinsSet(design, manifest, rollOk) {
 }
 
 /**
- * The line under the assets about the pack's size: { text, warn, over }, `warn` past the 2.5 MiB
- * advice, `over` past the 4 MiB limit (a save is refused then: sizeRefusal).
- */
-/**
  * The line offering a design made before runtime 1.11.1 the arena ends (files-page.js arenaUpdate):
  * what changes, an Update button and a Not now, or null for no update. `onUpdate` and `onDismiss`
  * run on the buttons.
@@ -122,6 +118,10 @@ export function arenaNotice(el, update, { onUpdate, onDismiss }) {
 /** The browser's key for a dismissed arena update, one for each pack. */
 export const arenaDismissKey = (packId) => `c2-arena-update-dismissed:${packId}`;
 
+/**
+ * The line under the assets about the pack's size: { text, warn, over }, `warn` past the 2.5 MiB
+ * advice, `over` past the 4 MiB limit (a save is refused then: sizeRefusal).
+ */
 export function packSizeNote(bytes) {
   const over = bytes > PACK_LIMIT;
   return {
