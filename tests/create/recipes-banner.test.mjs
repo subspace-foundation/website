@@ -185,8 +185,14 @@ test("the problems say which step to mend", () => {
 // end line, with fonts (one read, one missing), sizes, anchors, bursts, sounds of each kind, long
 // and empty titles. Each is built three ways: into a blank design, again over parts made before,
 // and beside another panel named "streak" (so the banner is streak_2). Each build's hash
-// (its files by their bytes' hash) was taken from the streak banner before `bannerGroup`; the
-// same answers must make exactly the same parts.
+// (its files by their bytes' hash) was taken at d7a5d70, from the streak banner before
+// `bannerGroup`; the same answers must make exactly the same parts.
+//
+// When this fails during a refactor that shouldn't change what the banner makes, the fix is in the
+// code, not here. Update PINNED only for a deliberate change to the streak banner's parts (its
+// copy, sizes or sounds): run pinCases() and pinHash() as they are here against the new code (a
+// short script importing STREAK_BANNER and BLANK_DESIGN from static/create), and paste the 144
+// hashes it prints in their order. Say in the PR what changed and why.
 const PIN_FONT = { width: 256, height: 96 };
 function pinCases() {
   const extra = [

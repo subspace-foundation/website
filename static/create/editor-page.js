@@ -13,14 +13,14 @@ import { packBytes } from "./open.js";
 import { createTryLook } from "./try-look.js";
 import { createTrySkin, sceneFor, tryThenShow, NO_HOOK, cantRun } from "./try-skin.js";
 import { createRecipePanel } from "./recipe-page.js";
-import { recipeById } from "./recipes.js";
+import { recipeById, PLAYER_SETTINGS } from "./recipes.js";
 import { createLiveStage, detect, missingText, meterRows, soundRow, healthText, OverrunWindow, EVENTS,
   GAP, createPlanRunner, createStageEvents, wireTimed, stageFrame, stageShower, createScenePicker } from "./stage.js";
 import { createWhenView } from "./when-page.js";
 import { elementProblems } from "./rules.js";
 import { isSound, isOgg, soundInfo, checkPackSounds, luaSoundCalls, toneSound, wavePlayer, TONES } from "./sounds.js";
 import { createDetailsPanel, keepDesign } from "./details-panel.js";
-import { createFilesView, openDesign, withScripts, brokenBytes } from "./files-page.js";
+import { createFilesView, openDesign, withScripts, brokenBytes, arenaUpdate, applyArenaUpdate } from "./files-page.js";
 import { createLookView } from "./look-page.js";
 import { createSkinsView, sheetsToWrite, isSkinFile, rollPath, skinList } from "./skins-page.js";
 import { createNameEffectsView, nfxSave } from "./name-effects-page.js";
@@ -95,6 +95,28 @@ export function skinsSet(design, manifest, rollOk) {
   const cosmetic = typeof design.cosmetic === "boolean" ? { cosmetic: design.cosmetic } : {};
   return { ...(sheets ? { ship_sheet: sheets } : {}), ...cosmetic };
 }
+
+/**
+ * The line offering a design made before runtime 1.11.1 the arena ends (files-page.js arenaUpdate):
+ * what changes, an Update button and a Not now, or null for no update. `onUpdate` and `onDismiss`
+ * run on the buttons.
+ */
+export function arenaNotice(el, update, { onUpdate, onDismiss }) {
+  if (!update) return null;
+  const parts = [];
+  if (update.runtime) parts.push(`it runs on runtime ${update.from ?? "an older one"}, on which a kill count goes on across arenas`);
+  if (update.turned) parts.push(`${update.turned === 1 ? "a layer" : `${update.turned} layers`} you turned into Lua ${update.turned === 1 ? "counts" : "count"} kills in a row the same way`);
+  const what = [update.runtime ? "moves the design to this runtime" : null,
+    update.turned ? `adds the arena's end to ${update.turned === 1 ? "that layer's" : "those layers'"} Lua in main.lua` : null].filter(Boolean).join(" and ");
+  return el("div", { class: "c2-arena-update", role: "status" },
+    el("p", { textContent: `Since runtime 1.11.1, entering another arena ends a kill count, as the help says. This design doesn't yet: ${parts.join(", and ")}. Update ${what}: one undo step, and Files & Lua shows the change.` }),
+    el("p", { class: "c2-rinline" },
+      el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Update", onclick: () => onUpdate() }),
+      el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Not now", onclick: () => onDismiss() })));
+}
+
+/** The browser's key for a dismissed arena update, one for each pack. */
+export const arenaDismissKey = (packId) => `c2-arena-update-dismissed:${packId}`;
 
 /**
  * The line under the assets about the pack's size: { text, warn, over }, `warn` past the 2.5 MiB
@@ -372,6 +394,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     makeEditor(design, scripts);
     skinsReady = skinsView.open();
     nfxView.open();
+    arenaShown = null;
+    showArenaUpdate();
   }
 
   // The editor for a design and the pack's own scripts, drawing the page on every change.
@@ -380,7 +404,35 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     ed.onChange((kind) => {
       if (kind === "design") { scheduleSave(); renderAll(!fromInspector); }
       else renderAll(true);
+      showArenaUpdate();
     });
+  }
+
+  // A design made before runtime 1.11.1 that still counts kills across arenas: a line under the
+  // title offers to bring it up (arenaNotice), until the author updates it or says Not now, which
+  // this browser keeps for that pack (and this page too, where storage is blocked).
+  const arenaPutOff = new Set();
+  function arenaDismissed() {
+    if (arenaPutOff.has(session.packId)) return true;
+    try { return storage?.getItem(arenaDismissKey(session.packId)) === "1"; } catch { return false; }
+  }
+  // What the arena line shows now: drawn again only when that changes, so a screen reader hears it once.
+  let arenaShown = null;
+  function showArenaUpdate() {
+    const update = session && ed && !session.broken && !arenaDismissed() ? arenaUpdate(ed.design, ed.scripts) : null;
+    const key = JSON.stringify([session?.packId ?? null, update]);
+    if (key === arenaShown) return;
+    arenaShown = key;
+    const notice = arenaNotice(el, update, {
+      onUpdate: () => applyArenaUpdate(ed),
+      onDismiss: () => {
+        arenaPutOff.add(session.packId);
+        try { storage?.setItem(arenaDismissKey(session.packId), "1"); } catch { /* storage blocked: gone until the page closes */ }
+        arenaShown = JSON.stringify([session.packId, null]);
+        $("e-arena-update").replaceChildren();
+      },
+    });
+    $("e-arena-update").replaceChildren(...(notice ? [notice] : []));
   }
 
   async function loadBitmap(path) {
@@ -442,6 +494,17 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // A recipe's steps show in the inspector's place, beside the stage; each answer changes the design,
   // which is saved (and run on the live stage) like any other change.
 
+  // The look's settings changed other than on the Look tab: everything that shows them, drawn again.
+  function lookShown() {
+    renderLayers();
+    if (tab === "look") lookView.render();
+    if (mode === "live" && session) tryLook.render();
+  }
+
+  // The look rows settings recipes took away, for Redo: one map for the pack, shared by its panels.
+  const dropped = new WeakMap();
+  const droppedFor = (s) => { if (!dropped.has(s)) dropped.set(s, new Map()); return dropped.get(s); };
+
   function startRecipe(r) {
     const putFiles = (list) => {
       const paths = new Set(list.map((f) => f.path));
@@ -468,6 +531,12 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         renderLayers();
       },
       fonts: () => imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok),
+      // A settings recipe's rows go in and out as the Look tab's own changes do (Undo may come from
+      // the Look tab); Layers' badges and the stage's Try strip follow.
+      lookRows: () => lookView.tables(),
+      putSettings: (rows) => { lookView.changeSettings({ add: rows }); lookShown(); },
+      dropSettings: (keys) => { lookView.changeSettings({ drop: keys }); lookShown(); },
+      droppedRows: droppedFor(mine),
       fileBytes: (path) => session.files.find((f) => f.path === path)?.data,
       sounds: () => session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)),
       addSounds: (list) => addSounds(list),
@@ -1545,6 +1614,14 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     },
     captureStage: () => captureLook(),
     packFiles: () => filesNow(),
+    // The Player settings recipe, on the design: it writes its settings here. Not while another
+    // recipe's steps are open (its panel would go on following the design unseen).
+    playerSettingsBusy: () => (recipe ? "Close the recipe open beside the stage first: its Back to the editor button ends it." : null),
+    onPlayerSettings: () => {
+      if (recipe) return;
+      recipe = startRecipe(PLAYER_SETTINGS);
+      setTab("design");
+    },
   });
   const when = createWhenView({
     $, el, ed: () => ed,

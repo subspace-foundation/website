@@ -169,7 +169,7 @@ export function rangeValue(text, type) {
  * stage's frame as { png } or to { problem }. `packFiles()` resolves to the pack's files as a save
  * writes them, for the limits a copied variant must keep to.
  */
-export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }), packFiles = async () => session()?.files ?? [] }) {
+export function createLookView({ $, el, session, onChange, onVariants = () => {}, putFiles = () => {}, dropFiles = () => {}, captureStage = async () => ({ problem: "There's no stage here." }), packFiles = async () => session()?.files ?? [], onPlayerSettings = null, playerSettingsBusy = () => null }) {
   let rows = [];
   let unreadable = false; // the manifest's `setting` isn't a list of tables: shown, not edited
   let vrows = []; // the [[variant]] rows as edited
@@ -305,6 +305,13 @@ export function createLookView({ $, el, session, onChange, onVariants = () => {}
       }
       if (!rows.length) settingsCol.append(el("p", { class: "c2-note", textContent: "No settings yet. Add one to let the zone, an arena's owner or a player change how the pack looks." }));
       settingsCol.append(addBar());
+      if (onPlayerSettings) {
+        // One recipe at a time: while another's steps are open, the button says why it waits.
+        const busy = playerSettingsBusy();
+        settingsCol.append(el("p", { class: "c2-rinline" },
+          btn("Let players change HUD parts", () => { if (!playerSettingsBusy()) onPlayerSettings(); }, busy ? { disabled: true } : {}),
+          el("span", { class: "muted", textContent: busy || "A recipe: players hide a part, or change the colour of its words." })));
+      }
       if (removed) {
         settingsCol.append(el("p", { class: "c2-msg", role: "status" },
           `Removed ${removed.row.name || removed.row.key}. `,
@@ -699,5 +706,30 @@ export function createLookView({ $, el, session, onChange, onVariants = () => {}
     return look;
   }
 
-  return { open, render, current };
+  /**
+   * The `[[setting]]` and `[[variant]]` rows as edited: { settings, variants }, settings null while
+   * pack.toml's can't be read (they're shown, not edited, until the author starts them again).
+   */
+  function tables() {
+    return { settings: unreadable ? null : rows, variants: variantRows() };
+  }
+
+  /**
+   * Takes out the settings with a key in `drop` and puts in `add` (copies: a recipe's), each in
+   * place of the row with its key or else at the end, as the author's own changes are: saved, and
+   * drawn when the tab shows. False while the settings can't be read.
+   */
+  function changeSettings({ add = [], drop = [] } = {}) {
+    if (unreadable) return false;
+    const gone = new Set(drop);
+    rows = rows.filter((r) => !gone.has(r?.key));
+    for (const r of cloneRows(add)) {
+      const i = rows.findIndex((x) => x?.key === r.key);
+      if (i >= 0) rows[i] = r; else rows.push(r);
+    }
+    changed();
+    return true;
+  }
+
+  return { open, render, current, tables, changeSettings };
 }

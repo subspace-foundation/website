@@ -23,6 +23,8 @@ import { momentId, KEYS, BURSTS, soundKey, SOUND_LIMITS } from "./rules.js";
 import { TONES, toneSound, risingSound, isSound, isOgg } from "./sounds.js";
 import { panelNameOf, isPanelGroup } from "./design.js";
 import { crc32 } from "./zip.js";
+import { freeKey } from "./look-page.js";
+import { LIMITS } from "./look.js";
 import { shape as digitShape, FORMATS, FORMAT_LABELS, CW, CH } from "./lab/digits.js";
 
 // ---- the framework ---------------------------------------------------------------------------
@@ -34,16 +36,19 @@ export function partIds(parts) {
     counters: (parts?.counters || []).map((c) => c.id),
     rules: (parts?.rules || []).map((r) => r.id),
     files: (parts?.files || []).map((f) => f.path),
+    // A settings build's: the fields it set, and the keys of the look's rows it made.
+    ...(parts?.patch?.length ? { patch: parts.patch } : {}),
+    ...(parts?.settings?.length ? { settings: parts.settings.map((r) => r.key) } : {}),
   };
 }
 
 /**
  * `design` with the parts of `before` (a partIds, or null) taken out and `parts` put in: elements
- * and rules where the old ones were (or at the end), counters likewise. A new design; `design` is
- * not changed.
+ * and rules where the old ones were (or at the end), counters likewise; and a settings build's
+ * patch, `before`'s taken back and `parts`' put in. A new design; `design` is not changed.
  */
 export function applyRecipe(design, parts, before = null) {
-  const d = JSON.parse(JSON.stringify(design));
+  const d = JSON.parse(JSON.stringify(unpatch(design, before?.patch)));
   const swap = (list, gone, add) => {
     const out = [];
     let put = false;
@@ -59,7 +64,7 @@ export function applyRecipe(design, parts, before = null) {
   d.elements = swap(d.elements, new Set(was.elements), JSON.parse(JSON.stringify(parts.elements || [])));
   d.counters = swap(d.counters, new Set(was.counters), JSON.parse(JSON.stringify(parts.counters || [])));
   d.rules = swap(d.rules, new Set(was.rules), JSON.parse(JSON.stringify(parts.rules || [])));
-  return d;
+  return patchIn(d, parts.patch);
 }
 
 /**
@@ -1740,6 +1745,240 @@ export const MULTI_KILL = {
       return { id: ids[i], ...r };
     });
     return { elements, counters: [], rules, files, made };
+  },
+};
+
+// ---- Player settings ---------------------------------------------------------------------------
+
+/** A name the recipe gives a setting: what the client's settings panel shows (the look takes 64). */
+export const SETTING_NAME = { min: 1, max: 40 };
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+// Key-order-free JSON, to tell whether a field still holds what a build put there.
+const canonOf = (v) => (Array.isArray(v) ? `[${v.map(canonOf).join(",")}]`
+  : v && typeof v === "object" ? `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonOf(v[k])}`).join(",")}}`
+    : JSON.stringify(v));
+const fieldOf = (e, path) => path.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), e);
+/** Whether `design` still holds one of a build's patch entries ({ id, path, value }) as it made it. */
+export const patchHolds = (design, p) => {
+  const e = (design.elements || []).find((x) => x.id === p.id);
+  return !!e && canonOf(fieldOf(e, p.path)) === canonOf(p.value);
+};
+function putField(e, path, v) {
+  const ks = path.split(".");
+  let o = e;
+  for (const k of ks.slice(0, -1)) o = o[k] && typeof o[k] === "object" && !Array.isArray(o[k]) ? o[k] : (o[k] = {});
+  if (v === undefined) delete o[ks.at(-1)];
+  else o[ks.at(-1)] = JSON.parse(JSON.stringify(v));
+}
+
+/**
+ * `design` with the fields a build's `patch` set given back what they held before it, where they
+ * still hold what it put there (a field changed by hand since stays). A new design.
+ */
+export function unpatch(design, patch = []) {
+  if (!patch?.length) return design;
+  const d = JSON.parse(JSON.stringify(design));
+  const byId = new Map((d.elements || []).map((e) => [e.id, e]));
+  for (const p of patch) {
+    const e = byId.get(p.id);
+    if (e && canonOf(fieldOf(e, p.path)) === canonOf(p.value)) putField(e, p.path, p.was);
+  }
+  return d;
+}
+
+/** `design` with each of `patch`'s fields set ({ id, path, value }). Changes `design`. */
+function patchIn(design, patch = []) {
+  const byId = new Map((design.elements || []).map((e) => [e.id, e]));
+  for (const p of patch) { const e = byId.get(p.id); if (e) putField(e, p.path, p.value); }
+  return design;
+}
+
+const words = (id) => String(id).replace(/[-_]+/g, " ").trim();
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * The HUD parts the recipe offers, in the design's order, as they are without `before`'s patch: the
+ * groups players can move (each recipe's part is one). Each is { id, canHide (it has no Shown while
+ * of the author's), shownBy (the look key its Shown while reads, when it reads one: players can hide
+ * it already; shownOn when it's shown while that setting is on), colours (the hex colours its words are drawn in, each once, upper case), colourKeys
+ * (the look keys its words' colours read already), texts }.
+ */
+export function settingParts(design, before = null) {
+  const base = unpatch(design, before?.patch);
+  const els = base.elements || [];
+  return els.filter(isPanelGroup).map((g) => {
+    const under = new Set([g.id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const e of els) if (!under.has(e.id) && under.has(e.parent)) { under.add(e.id); grew = true; }
+    }
+    const texts = els.filter((e) => e.kind === "text" && e.id !== g.id && under.has(e.id) && HEX6.test(String(e.opts?.color ?? "")));
+    const colours = [...new Set(texts.map((t) => t.opts.color.toUpperCase()))];
+    const shownBy = typeof g.shown_if?.look === "string" ? g.shown_if.look : null;
+    const shownOn = shownBy !== null && g.shown_if.equals === true;
+    const colourKeys = [...new Set(els.filter((e) => e.kind === "text" && under.has(e.id) && typeof e.opts?.color?.look === "string")
+      .map((e) => e.opts.color.look))];
+    return { id: g.id, canHide: g.shown_if === undefined, shownBy, shownOn, colours, colourKeys, texts };
+  });
+}
+
+/**
+ * The settings `a` asks for, in order: { id (the answers' name for it), type, key (the one it would
+ * like), name (the one it starts with), value (its default), part, colour }. A Made entry with a
+ * `key` names a look row: the Made list leaves it out once the look has none with that key; one with
+ * `bound` (patch entries) goes once the design holds none of them (Undo, or changed by hand).
+ */
+export function settingWants(design, a, before = null) {
+  const out = [];
+  for (const p of settingParts(design, before)) {
+    const pick = a.picks?.[p.id];
+    if (!pick) continue;
+    if (pick.hide && p.canHide) out.push({ id: `show:${p.id}`, type: "bool", key: `show_${p.id}`, name: capital(`show ${words(p.id)}`), value: true, part: p.id });
+    if (pick.colour) {
+      p.colours.forEach((c, i) => out.push({
+        id: `colour:${p.id}:${c}`, type: "color", key: `${p.id}_colour${i ? `_${i + 1}` : ""}`,
+        name: capital(`${words(p.id)} colour${p.colours.length > 1 ? ` ${i + 1}` : ""}`), value: c, part: p.id, colour: c,
+      }));
+    }
+  }
+  return out;
+}
+
+/** The name `a` gives a wanted setting, trimmed: the one it starts with until the author types one. */
+export const settingName = (a, w) => (typeof a.names?.[w.id] === "string" ? a.names[w.id].trim() : w.name);
+
+/**
+ * Where each wanted setting goes, beside the look's rows `look` (the `[[setting]]` tables, `before`'s
+ * own left out: a build makes those again): { keys: Map(want id -> { key, reused, default }), rows
+ * (the new rows, in order), theirs (the rows it keeps), kept (`before`'s rows these answers don't
+ * make again: still in the look while something else names them) }. A setting the author has with
+ * the key and type it wants is used as it is, with its own default; any other gets a key no row has.
+ */
+export function settingKeys(design, a, before = null, look = []) {
+  const mine = new Set(before?.settings || []);
+  const rowsNow = (Array.isArray(look) ? look : []).filter((r) => r && typeof r === "object");
+  const theirs = rowsNow.filter((r) => !mine.has(r.key));
+  const wants = settingWants(design, a, before);
+  const wanted = new Set(wants.map((w) => freeKey(w.key, [])));
+  // Its own rows no want takes by its plain key: a new key keeps clear of one of another type.
+  const apart = rowsNow.filter((r) => mine.has(r.key) && !wanted.has(r.key));
+  const player = a.who !== "everyone";
+  const keys = new Map(), rows = [], taken = [...theirs], used = new Set();
+  for (const w of wants) {
+    const want = freeKey(w.key, []);
+    // One per team can't back a Shown while, nor take one colour: it's left to the author.
+    const same = !used.has(want) && theirs.find((r) => r.key === want && r.type === w.type && r.per_team === undefined);
+    if (same) {
+      const ok = w.type === "bool" ? typeof same.default === "boolean" : HEX6.test(String(same.default ?? ""));
+      keys.set(w.id, { key: want, reused: true, default: ok ? same.default : w.value, name: typeof same.name === "string" ? same.name : want });
+      used.add(want);
+      continue;
+    }
+    // A kept row of its own type is the one it makes again, in place; one of another type it keeps clear of.
+    const key = freeKey(w.key, [...taken, ...apart.filter((r) => r.type !== w.type)]);
+    const row = { key, type: w.type, name: settingName(a, w), default: w.value, ...(player ? { player: true } : {}) };
+    taken.push(row);
+    rows.push(row);
+    used.add(key);
+    keys.set(w.id, { key, reused: false, default: w.value, name: row.name });
+  }
+  // Those not made again, in place or otherwise, stay beside the new rows (the look's count has them).
+  const kept = rowsNow.filter((r) => mine.has(r.key) && !rows.some((x) => x.key === r.key));
+  return { keys, rows, theirs, kept };
+}
+
+/**
+ * What stops `a` (by step): nothing to change, names, and the look's count of settings (the spec's
+ * limits keep a valid look within the store's bytes, lookRoom). `design` as it is now, `before` the
+ * build it holds (its patch and its settings' keys), `look` the look's rows (null when
+ * manifest.toml's settings can't be read).
+ */
+export function settingsProblems(a, { design = null, before = null, look = [] } = {}) {
+  const out = {};
+  if (!design) return out;
+  if (look === null) {
+    out.parts = "manifest.toml's settings can't be read, so there's nowhere to put these: start them again on the Look tab first.";
+    return out;
+  }
+  const wants = settingWants(design, a, before);
+  if (!settingParts(design, before).length) {
+    out.parts = "The design has no HUD part players can move yet. Make one with another recipe (a timer, a banner, a feed), or make a group on the HUD that players can move.";
+  } else if (!wants.length) out.parts = "Pick something players can change.";
+  if (!wants.length) return out;
+  const { keys, rows, theirs, kept } = settingKeys(design, a, before, look);
+  const all = theirs.length + kept.length + rows.length;
+  if (all > LIMITS.settings) out.parts = `The look holds ${LIMITS.settings} settings at most, and this makes ${all}: pick fewer, or delete some on the Look tab.`;
+  const named = new Map();
+  for (const w of wants) {
+    if (keys.get(w.id).reused) continue;
+    const n = settingName(a, w);
+    const chars = [...n].length;
+    if (chars < SETTING_NAME.min || chars > SETTING_NAME.max) { out.names = `Each name is ${SETTING_NAME.min} to ${SETTING_NAME.max} characters long.`; break; }
+    const k = n.toLowerCase();
+    if (named.has(k)) { out.names = `Two settings are called “${n}”: give each its own name, so players can tell them apart.`; break; }
+    named.set(k, w);
+  }
+  return out;
+}
+
+export const PLAYER_SETTINGS = {
+  id: "player-settings",
+  title: "Player settings",
+  noun: "settings",
+  styles: () => [],
+  sample: "",
+  blurb: "Lets players hide a HUD part, or change the colour of its words, in the client's settings for the pack. Each choice is a setting on the Look tab.",
+  rebuilt: "The settings and the Shown while and Colour fields that use them are made again from these answers, so finish here before changing them by hand.",
+  steps: [
+    { id: "parts", title: "What they change", help: "The design's HUD parts that players can move. Hiding one hides all of it; a colour takes over the colour of its words. Players already move and resize each part in the client's layout editor." },
+    { id: "names", title: "What they're called", help: "What the client's settings for the pack call each one. A setting of yours that the recipe uses keeps its own name." },
+    { id: "who", title: "Who changes them", help: "Each player for themselves, or the zone and an arena's owner for everyone there." },
+    { id: "try", title: "Try it", help: "Flip the settings on the live stage. The design is saved as you go." },
+  ],
+
+  start() {
+    return { picks: {}, names: {}, who: "player" };
+  },
+
+  problems: settingsProblems,
+  // Answers that ask for nothing still build (nothing), so unticking the last box takes the last build back.
+  none: (a, design, before, look) => look !== null && settingWants(design, a, before).length === 0,
+
+  /**
+   * The settings for `answers` and the bindings that use them: each part picked to hide gets a
+   * Shown while on its setting (an on or off, on to start with), and each colour of its words a
+   * colour setting that those words take their colour from. A build puts no parts in the design: it
+   * patches the author's (`patch`, each field's old value kept, so the next build or Undo gives it
+   * back) and names the look's new rows (`settings`). `before` as for the HUD timer, with its patch
+   * and its settings' keys; `look` the look's `[[setting]]` rows.
+   */
+  async build(a, design, { before = null, look = [] } = {}) {
+    const base = unpatch(design, before?.patch);
+    const parts = new Map(settingParts(base).map((p) => [p.id, p]));
+    // Its own rows by key alone (the patch is already taken back): the same keys the names step shows.
+    const { keys, rows } = settingKeys(base, a, { settings: before?.settings ?? [] }, look);
+    const patch = [];
+    const made = rows.map((r) => ({ what: `The setting ${r.key}, “${r.name}”${r.player ? ": each player sets their own" : ""}`, where: "Look tab, Settings", key: r.key }));
+    for (const w of settingWants(base, a)) {
+      const k = keys.get(w.id);
+      const p = parts.get(w.part);
+      const reused = (bound) => { if (k.reused) made.push({ what: `Your setting ${k.key}, “${k.name}”, used as it is`, where: "Look tab, Settings", key: k.key, bound }); };
+      if (w.type === "bool") {
+        const g = base.elements.find((e) => e.id === p.id);
+        const entry = { id: p.id, path: "shown_if", value: { look: k.key, equals: true, default: k.default }, was: g.shown_if };
+        patch.push(entry);
+        reused([entry]);
+        made.push({ what: `${p.id}, drawn only while ${k.key} is on`, where: "Design tab: its Shown while", ids: [["elements", p.id]], bound: [entry] });
+      } else {
+        const texts = p.texts.filter((t) => t.opts.color.toUpperCase() === w.colour);
+        const entries = texts.map((t) => ({ id: t.id, path: "opts.color", value: { look: k.key, default: k.default }, was: t.opts.color }));
+        patch.push(...entries);
+        reused(entries);
+        made.push({ what: `${texts.map((t) => t.id).join(", ")}: ${texts.length > 1 ? "their" : "its"} colour from ${k.key}`, where: "Design tab: Colour", ids: texts.map((t) => ["elements", t.id]), bound: entries });
+      }
+    }
+    return { elements: [], counters: [], rules: [], files: [], patch, settings: rows, made };
   },
 };
 

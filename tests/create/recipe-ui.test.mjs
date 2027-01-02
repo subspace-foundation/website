@@ -1218,6 +1218,35 @@ test("Try makes the moments happen, and the timer as designed comes back after t
   assert.equal(t.log.restarts, 2, "nothing to put back");
 });
 
+test("Back to the editor after Change the answers selects the new timer, not the kept one", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /kept as you left it/);
+  await t.button("Change the answers").click();
+  await t.button("Back").click();
+  await t.pick("When it starts", "tone");
+  assert.ok(t.ed.element("timer_2"));
+  await t.button("Back to the editor").click();
+  await t.settle();
+  assert.equal(t.log.done.parts.elements.find((e) => e.kind === "group")?.id, "timer_2");
+});
+
+test("Back to the editor from the Try step puts the design as it is back on the stage", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Jump to the last seconds").click();
+  const before = t.log.restarts;
+  await t.button("Back to the editor").click();
+  await t.settle();
+  assert.ok(t.log.done);
+  assert.equal(t.log.restarts, before + 1, "the preview went with the panel");
+});
+
 test("without the live client, Try says how to get it", async () => {
   const t = panel({ canFire: () => false });
   await t.settle();
@@ -2601,4 +2630,22 @@ test("Multi Kill's Try it without the live client says how to turn it on", async
   for (let i = 0; i < 5; i++) await t.button("Next").click();
   assert.match(t.host.textContent, /Turn on the live client to try it here/);
   assert.equal(t.button("2 in a row"), null);
+});
+
+test("every recipe can be left from any step: Back to the editor keeps what the answers made", async () => {
+  for (const recipe of [HUD_TIMER, STREAK_BANNER, TEAM_SCOREBOARD, KILL_FEED, EVENT_SOUNDS, SHIP_AURA, MULTI_KILL]) {
+    const t = panel({ recipe });
+    await t.settle();
+    const made = structuredClone(t.ed.design);
+    assert.ok(t.button("Back to the editor"), `${recipe.id}: on the first step`);
+    if (t.button("Next") && !t.button("Next").disabled) {
+      await t.button("Next").click();
+      await t.settle();
+      assert.ok(t.button("Back to the editor"), `${recipe.id}: on the second step`);
+    }
+    await t.button("Back to the editor").click();
+    await t.settle();
+    assert.ok(t.log.done, `${recipe.id}: closed`);
+    assert.deepEqual(t.ed.design, made, `${recipe.id}: what it made stays`);
+  }
 });

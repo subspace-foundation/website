@@ -176,3 +176,88 @@ test("a Layers badge follows the files a recipe takes away and puts back", async
   assert.ok(assets().includes("timer-digits-round"), "Redo brought the digits back");
   assert.equal(badgeOf($, "pic"), null, "and the badge went");
 });
+
+// ---- runtime 1.11.1's arena update ----------------------------------------------------------------
+
+const CHAINS_MY_KILLS = { id: "c", when: "kill.mine", within: 3, cond: { chain_is: 2 }, actions: [] };
+const arenaNoticeOf = ($) => $("e-arena-update").all().find((e) => e.className === "c2-arena-update") ?? null;
+const arenaButton = ($, label) => $("e-arena-update").all().find((e) => e.tagName === "BUTTON" && e.textContent === label);
+/** `globalThis.localStorage` as `value` for this test (the page reads it as it mounts). */
+function storageFor(t, value) {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value });
+  t.after(() => { if (saved) Object.defineProperty(globalThis, "localStorage", saved); else delete globalThis.localStorage; });
+}
+
+test("an older design that counts kills across arenas offers the update on opening, not again once put off", async (t) => {
+  const kept = new Map();
+  storageFor(t, { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)) });
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  await open(ed, { runtime: "1.11.0", rules: [CHAINS_MY_KILLS] });
+  assert.match(arenaNoticeOf($).textContent, /This design doesn't yet: it runs on runtime 1\.11\.0, on which a kill count goes on across arenas\./);
+  arenaButton($, "Not now").click();
+  assert.equal(arenaNoticeOf($), null);
+  assert.deepEqual([...kept.values()], ["1"], "this browser keeps it");
+  await open(ed, { runtime: "1.11.0", rules: [CHAINS_MY_KILLS] });
+  assert.equal(arenaNoticeOf($), null, "not on every open, once put off for this pack");
+  await open(ed, { runtime: "1.11.1", rules: [CHAINS_MY_KILLS] });
+  assert.equal(arenaNoticeOf($), null, "a design on 1.11.1 has nothing to update");
+  await open(ed, { runtime: "1.11.0", rules: [{ ...CHAINS_MY_KILLS, when: "kill" }] });
+  assert.equal(arenaNoticeOf($), null, "every pilot's kills in a row go on across arenas in 1.11.1 too");
+});
+
+test("the arena update's Update brings the design up in one step, and Not now holds where storage is blocked", async (t) => {
+  storageFor(t, undefined);
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  await open(ed, { runtime: "1.10.0", rules: [CHAINS_MY_KILLS] });
+  arenaButton($, "Update").click();
+  assert.equal(arenaNoticeOf($), null, "updated: nothing left to offer");
+  $("e-undo").click();
+  assert.match(arenaNoticeOf($)?.textContent ?? "", /runs on runtime 1\.10\.0/, "undone: offered again");
+  arenaButton($, "Not now").click();
+  assert.equal(arenaNoticeOf($), null);
+  $("e-redo").click();
+  $("e-undo").click();
+  assert.equal(arenaNoticeOf($), null, "put off for this page, with no storage to keep it");
+});
+
+test("the arena line is drawn once, not again on every change, and after design.lua reads again", async (t) => {
+  storageFor(t, undefined);
+  const { $, page: ed } = mount();
+  t.after(() => settled($));
+  const d = { ...BLANK_DESIGN, runtime: "1.11.0", rules: [CHAINS_MY_KILLS],
+    elements: [{ id: "a", kind: "text", layer: "hud", x: 0, y: 0, text: "a" }, { id: "b", kind: "text", layer: "hud", x: 0, y: 20, text: "b" }] };
+  await open(ed, d);
+  const first = arenaNoticeOf($);
+  assert.ok(first);
+  // Selecting (the page draws again) leaves the offer as it was: the same line, not announced again.
+  // (Any edit of the design moves it to this runtime itself, so the offer goes then.)
+  rowOf($, "b").all().find((e) => e.className === "c2-lname").click();
+  assert.match(rowOf($, "b").className, /\bsel\b/, "b is selected");
+  rowOf($, "a").all().find((e) => e.className === "c2-lname").click();
+  assert.equal(arenaNoticeOf($), first);
+  arenaButton($, "Update").click();
+  assert.equal(arenaNoticeOf($), null);
+  $("e-undo").click();
+  assert.notEqual(arenaNoticeOf($), null, "offered again once undone");
+  // A design.lua that can't be read opens as files, with no line; fixing it draws the line at once.
+  const text = writeDesign(d);
+  const broken = text.replace("runtime = '1.11.0',", "runtime = '1.11' .. '.0',");
+  assert.notEqual(broken, text);
+  const all = [{ path: DESIGN_PATH, data: new TextEncoder().encode(broken) }];
+  await ed.open({ report: { meta: { name: "T", version: "0.1.0", api_version: 2, pack_id: "t2" }, files: all }, files: all, packId: "t2" });
+  assert.equal(arenaNoticeOf($), null);
+  for (let i = 0; i < 10; i++) await tick(); // the files view draws design.lua
+  const area = $("f-show").labelled("design.lua text");
+  await area.type(text);
+  await $("f-show").all().find((x) => x.textContent === "Open the design" && x.tagName === "BUTTON").fire("click");
+  assert.match(arenaNoticeOf($)?.textContent ?? "", /runs on runtime 1\.11\.0/, "drawn as the design opens");
+});
+
+test("every id in the editor's page is its own: the page finds each element by it", () => {
+  const tpl = readFileSync(new URL("../../templates/create2.html", import.meta.url), "utf8");
+  const ids = [...tpl.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
+});

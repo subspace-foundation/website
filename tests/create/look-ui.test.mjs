@@ -502,3 +502,53 @@ test("at 32 settings no more can be added; past it the tab says why the game lea
   assert.equal(t2.$("l-add").disabled, false);
   assert.equal(t2.$("l-room").getAttribute("data-kind"), "");
 });
+
+test("the Player settings recipe starts from the settings, and the rows it puts in are the tab's own", async () => {
+  undo();
+  const { $, el, body } = page(["l-view"]);
+  undo = installDocument(body);
+  const theirs = [{ key: "show_feed", type: "bool", name: "Feed", default: true }];
+  const session = { report: { look: { setting: theirs, variant: null } }, files: FILES, look: null };
+  let started = 0;
+  const view = createLookView({ $, el, session: () => session, onChange: (rows) => { session.look = rows; }, onPlayerSettings: () => started++ });
+  view.open();
+  view.render();
+  const button = $("l-view").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Let players change HUD parts");
+  await button.click();
+  assert.equal(started, 1);
+  assert.deepEqual(view.tables().settings, theirs);
+  const made = { key: "show_timer", type: "bool", name: "Show timer", default: true, player: true };
+  assert.equal(view.changeSettings({ add: [made] }), true);
+  made.name = "changed after";
+  assert.deepEqual(session.look.map((r) => [r.key, r.name]), [["show_feed", "Feed"], ["show_timer", "Show timer"]], "saved as the tab's own change, as a copy");
+  view.render();
+  assert.match($("l-view").textContent, /Show timer/, "and drawn with the rest");
+  view.changeSettings({ add: [{ ...theirs[0], name: "Feed again" }] });
+  assert.deepEqual(session.look.map((r) => [r.key, r.name]), [["show_feed", "Feed again"], ["show_timer", "Show timer"]], "a row with its key is replaced in place");
+  view.changeSettings({ drop: ["show_timer"] });
+  assert.deepEqual(session.look.map((r) => r.key), ["show_feed"]);
+  // While another recipe's steps are open, it waits, and says why.
+  let busy = "Finish the recipe open beside the stage first.";
+  const waiting = createLookView({ $, el, session: () => session, onChange() {}, onPlayerSettings: () => started++, playerSettingsBusy: () => busy });
+  waiting.open();
+  waiting.render();
+  const held = $("l-view").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Let players change HUD parts");
+  assert.equal(held.disabled, true);
+  assert.match($("l-view").textContent, /Finish the recipe open beside the stage first\./);
+  await held.click();
+  assert.equal(started, 1, "not started while another is open");
+  busy = null;
+  waiting.render();
+  await $("l-view").all().find((e) => e.tagName === "BUTTON" && e.textContent === "Let players change HUD parts").click();
+  assert.equal(started, 2);
+  // Without the hook (another page), there's no button.
+  const t = tab();
+  assert.ok(!t.$("l-view").all().some((e) => e.textContent === "Let players change HUD parts"));
+});
+
+test("a manifest whose settings can't be read takes no recipe rows", () => {
+  const t = tab("not a list");
+  assert.equal(t.view.tables().settings, null);
+  assert.equal(t.view.changeSettings({ add: [{ key: "k", type: "bool", name: "K", default: true }] }), false);
+  assert.deepEqual(t.changes, []);
+});

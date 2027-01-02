@@ -13,10 +13,12 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * group the player can move 1.8.0, a feed or a token naming the kill 1.9.0, and a rule or a state
  * that tests the look or a burst at a feed 1.10.0 (1.9.0 lost a burst fired before the feed's first
  * draw), name effects 1.11.0, and a rule counting my kills in a row 1.11.1 (entering an arena
- * ends the count there, as the pack creator's help says; 1.11.0 counted on across arenas).
+ * ends the count there, as the pack creator's help says; 1.11.0 counted on across arenas), as does
+ * the pack's own Lua asking the runtime for that count (`design.chain('kill.mine', secs)`), in
+ * `scripts` (path -> text, the pack's own scripts).
  */
-export function runtimeNeeded(design) {
-  if (chainsMyKills(design)) return "1.11.1";
+export function runtimeNeeded(design, scripts = {}) {
+  if (chainsMyKills(design) || scriptsChainMyKills(scripts)) return "1.11.1";
   if (Array.isArray(design.name_effects) && design.name_effects.length) return "1.11.0";
   if (usesLookTest(design) || burstsAtFeed(design)) return "1.10.0";
   if (usesFeedOrEvent(design)) return "1.9.0";
@@ -32,6 +34,9 @@ export function runtimeNeeded(design) {
 // A rule that counts my kills in a row (`within` on "I make a kill"): 1.11.1 ends the count on
 // entering an arena, as my death ends it.
 const chainsMyKills = (design) => (design.rules || []).some((r) => r.when === "kill.mine" && typeof r.within === "number" && r.within > 0);
+// The pack's own Lua reading that count from the runtime: design.chain('kill.mine', secs).
+const CHAIN_MY_KILLS = /\bdesign\s*\.\s*chain\s*\(\s*(['"])kill\.mine\1/;
+const scriptsChainMyKills = (scripts) => Object.values(scripts || {}).some((text) => typeof text === "string" && CHAIN_MY_KILLS.test(text));
 
 /** The tokens that name the kill that showed an element (runtime 1.9.0), as {event.<name>}. */
 export const EVENT_TOKENS = ["killer.name", "killer.freq", "killer.ship", "killed.name", "killed.freq", "killed.ship", "bounty", "flags"];
@@ -236,7 +241,10 @@ export class Editor {
   snapshot() { return JSON.stringify({ design: this.design, scripts: this.scripts }); }
   restore(s) { ({ design: this.design, scripts: this.scripts } = JSON.parse(s)); }
 
-  /** Changes the design: `fn(draft, scripts)` may change both drafts. One undo step. */
+  /**
+   * Changes the design: `fn(draft, scripts)` may change both drafts. One undo step. The design is
+   * replaced, never changed in place (as by undo and redo), so a page may cache by the design object.
+   */
   change(fn, { merge = null } = {}) {
     const before = this.snapshot();
     const draft = clone(this.design);
@@ -244,7 +252,7 @@ export class Editor {
     const result = fn(draft, scripts);
     // A design that starts using what its runtime can't draw moves to this page's runtime, so the
     // pack's scripts/designer/runtime.lua is replaced with it when the pack is saved (editorFiles).
-    const need = runtimeNeeded(draft);
+    const need = runtimeNeeded(draft, scripts);
     if (need && older(draft.runtime, need)) draft.runtime = RUNTIME_VERSION;
     if (JSON.stringify({ design: draft, scripts }) === before) return result;
     if (!(merge && merge === this.lastMerge && this.past.length)) {
