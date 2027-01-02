@@ -56,6 +56,19 @@ test("counting my kills in a row needs 1.11.1, which ends the count on entering 
   assert.equal(ed.design.runtime, RUNTIME_VERSION, "a design that starts counting my kills in a row moves to it");
 });
 
+test("the pack's own Lua asking for my kills in a row needs 1.11.1 too", () => {
+  const main = (line) => ({ "scripts/main.lua": `local design = require('designer.runtime').load() -- designer\n${line}\n` });
+  assert.equal(runtimeNeeded(blank(), main("local n = design.chain('kill.mine', 3)")), "1.11.1");
+  assert.equal(runtimeNeeded(blank(), main('if design.chain ( "kill.mine", 2 ) >= 2 then end')), "1.11.1");
+  assert.equal(runtimeNeeded(blank(), main("local n = design.chain('kill', 3)")), null, "every pilot's kills go on across arenas");
+  assert.equal(runtimeNeeded(blank(), main("local n = design.chain('death', 3)")), null);
+  assert.equal(runtimeNeeded(blank(), main("-- mydesign.chain('kill.mine', 3) is another object's")), null);
+  assert.equal(runtimeNeeded(blank()), null, "no scripts");
+  const ed = new Editor({ ...blank(), runtime: "1.9.0" }, { scripts: main("local n = design.chain('kill.mine', 3)") });
+  ed.addRule({ id: "r", when: "load", actions: [] });
+  assert.equal(ed.design.runtime, RUNTIME_VERSION, "an edit moves it, as for any newer need");
+});
+
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
   assert.equal(RUNTIME_VERSION, "1.11.1");
   const ed = new Editor(blank());
