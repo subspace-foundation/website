@@ -173,7 +173,12 @@
 .c2-scene .c2-screen { margin-left: 0; }
 .c2-scene .c2-in { flex: 0 1 140px; }
 .c2-scene .c2-scenenote { flex: 1 1 100%; margin: 0; }
-.c2-scene .c2-scenenote:empty { margin: 0; }
+/* Empty, the Scene note is hidden as .sr-only hides: still rendered (the stage's rule above would
+   drop an empty note from the page), so a screen reader hears its first text, and no gap in the row. */
+.c2-stagewrap .c2-scene .c2-scenenote:empty {
+  display: block; position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 .c2-scene .c2-timed { align-items: center; gap: 6px; }
 .c2-scene .c2-timed label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .c2-scene .c2-timed .c2-num { flex: none; width: 56px; }
