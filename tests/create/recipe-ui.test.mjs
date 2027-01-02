@@ -1218,6 +1218,35 @@ test("Try makes the moments happen, and the timer as designed comes back after t
   assert.equal(t.log.restarts, 2, "nothing to put back");
 });
 
+test("Back to the editor after Change the answers selects the new timer, not the kept one", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  t.ed.change((d) => { d.elements.find((e) => e.id === "timer").x = 40; });
+  await t.button("Finish").click();
+  await t.settle();
+  assert.match(t.host.textContent, /kept as you left it/);
+  await t.button("Change the answers").click();
+  await t.button("Back").click();
+  await t.pick("When it starts", "tone");
+  assert.ok(t.ed.element("timer_2"));
+  await t.button("Back to the editor").click();
+  await t.settle();
+  assert.equal(t.log.done.parts.elements.find((e) => e.kind === "group")?.id, "timer_2");
+});
+
+test("Back to the editor from the Try step puts the design as it is back on the stage", async () => {
+  const t = panel();
+  await t.settle();
+  for (let i = 0; i < 5; i++) await t.button("Next").click();
+  await t.button("Jump to the last seconds").click();
+  const before = t.log.restarts;
+  await t.button("Back to the editor").click();
+  await t.settle();
+  assert.ok(t.log.done);
+  assert.equal(t.log.restarts, before + 1, "the preview went with the panel");
+});
+
 test("without the live client, Try says how to get it", async () => {
   const t = panel({ canFire: () => false });
   await t.settle();

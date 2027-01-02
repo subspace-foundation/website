@@ -469,3 +469,35 @@ test("reopened, it says which of a part's settings players have already", async 
   assert.equal(two.host.labelled("timer: Players can hide it").disabled, true);
   assert.equal(two.host.labelled("feed: Players can hide it").disabled, false, "the feed is still free");
 });
+
+test("opened with nothing picked it changes nothing, and with the look unreadable an untick keeps its rows bound", async () => {
+  // A hand-written design without counters: opening the recipe makes no edit (no undo step, no save).
+  const bare = structuredClone(DESIGN);
+  delete bare.counters;
+  const t = panel([], { design: bare });
+  await t.settle();
+  assert.equal(t.ed.past.length, 0, "no undo step");
+  assert.deepEqual(t.ed.design, bare);
+  // The look can't be read: unticking the last box takes nothing back, so no row is left unbound.
+  const u = panel();
+  await u.settle();
+  await u.tickBox("timer: Players can hide it");
+  const read = u.rows.now;
+  u.rows.now = null;
+  const c = u.host.labelled("timer: Players can hide it");
+  c.checked = false;
+  await c.fire("change");
+  await u.settle();
+  assert.deepEqual(el(u.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "still bound");
+  u.rows.now = read;
+  assert.deepEqual(u.keys(), ["show_timer"]);
+});
+
+test("reopened, a part the author shows by some other setting value says so plainly", async () => {
+  const d = structuredClone(DESIGN);
+  el(d, "timer").shown_if = { look: "mode", equals: false, default: true };
+  const t = panel([{ key: "mode", type: "bool", name: "Mode", default: true }], { design: d });
+  await t.settle();
+  assert.match(t.host.textContent, /they can already: it's shown by the setting mode/);
+  assert.doesNotMatch(t.host.textContent, /mode is on/);
+});

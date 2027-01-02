@@ -1796,7 +1796,7 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  * The HUD parts the recipe offers, in the design's order, as they are without `before`'s patch: the
  * groups players can move (each recipe's part is one). Each is { id, canHide (it has no Shown while
  * of the author's), shownBy (the look key its Shown while reads, when it reads one: players can hide
- * it already), colours (the hex colours its words are drawn in, each once, upper case), colourKeys
+ * it already; shownOn when it's shown while that setting is on), colours (the hex colours its words are drawn in, each once, upper case), colourKeys
  * (the look keys its words' colours read already), texts }.
  */
 export function settingParts(design, before = null) {
@@ -1811,9 +1811,10 @@ export function settingParts(design, before = null) {
     const texts = els.filter((e) => e.kind === "text" && e.id !== g.id && under.has(e.id) && HEX6.test(String(e.opts?.color ?? "")));
     const colours = [...new Set(texts.map((t) => t.opts.color.toUpperCase()))];
     const shownBy = typeof g.shown_if?.look === "string" ? g.shown_if.look : null;
+    const shownOn = shownBy !== null && g.shown_if.equals === true;
     const colourKeys = [...new Set(els.filter((e) => e.kind === "text" && under.has(e.id) && typeof e.opts?.color?.look === "string")
       .map((e) => e.opts.color.look))];
-    return { id: g.id, canHide: g.shown_if === undefined, shownBy, colours, colourKeys, texts };
+    return { id: g.id, canHide: g.shown_if === undefined, shownBy, shownOn, colours, colourKeys, texts };
   });
 }
 
@@ -1936,7 +1937,7 @@ export const PLAYER_SETTINGS = {
 
   problems: settingsProblems,
   // Answers that ask for nothing still build (nothing), so unticking the last box takes the last build back.
-  none: (a, design, before) => settingWants(design, a, before).length === 0,
+  none: (a, design, before, look) => look !== null && settingWants(design, a, before).length === 0,
 
   /**
    * The settings for `answers` and the bindings that use them: each part picked to hide gets a

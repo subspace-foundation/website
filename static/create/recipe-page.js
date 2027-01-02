@@ -351,7 +351,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const g = ++gen;
     busy = busy.then(async () => {
       // A recipe's answers that ask for nothing (recipe.none) build nothing in place of the last build.
-      if (g !== gen || (Object.keys(problems()).length && !recipe.none?.(answers, ed().design, ours()))) return;
+      // Only with a build to take back (cur), and for a settings recipe a look to take its rows from.
+      if (g !== gen || (Object.keys(problems()).length && !(cur && recipe.none?.(answers, ed().design, ours(), lookRows()?.settings ?? null)))) return;
       const before = ours();
       const owner = cur; // the build `before` comes from: the author's, if it was changed by hand
       const from = ed().snapshot();
@@ -1158,7 +1159,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       };
       return list.map((p) => field(p.id, el("div", {},
         pick(p, "hide", "Players can hide it", p.canHide ? null
-          : p.shownBy ? `they can already: it's shown while the setting ${p.shownBy} is on` : "it has a Shown while of yours"),
+          : p.shownBy ? `they can already: it's shown ${p.shownOn ? "while" : "by"} the setting ${p.shownBy}${p.shownOn ? " is on" : ""}` : "it has a Shown while of yours"),
         pick(p, "colour", p.colours.length > 1 ? `They can change the colours of its words (${p.colours.length} colours, a setting each)` : "They can change the colour of its words",
           p.colours.length ? null
             : p.colourKeys.length ? `they can already: its words' colours are the ${p.colourKeys.length === 1 ? "setting" : "settings"} ${p.colourKeys.join(", ")}`
@@ -1280,6 +1281,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       await idle();
       if (!alive()) return;
       const shown = kept ?? parts;
+      untry(); // the design as it is goes back on the stage, as leaving the Try step does
       stopSync();
       keepRows();
       onDone(madeNow(shown), shown);
@@ -1377,7 +1379,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("p", { class: "c2-note", textContent: "Everything the recipe made is a normal part of the design now: change any of it in the editor." }),
       el("ul", { class: "c2-rmade" }, ...list.map((m) => el("li", {}, el("strong", { textContent: m.what }), el("span", { class: "muted", textContent: m.where })))),
       el("p", { class: "c2-rnav" },
-        el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Change the answers", onclick: () => { finished = false; render(); } }),
+        el("button", { type: "button", class: "btn btn-secondary btn-sm", textContent: "Change the answers", onclick: () => { finished = false; kept = null; render(); } }),
         el("button", { type: "button", class: "btn btn-primary btn-sm", textContent: "Back to the editor", onclick: () => { stopSync(); keepRows(); onDone(list, shown); } })),
     );
   }
