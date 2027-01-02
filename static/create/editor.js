@@ -241,7 +241,10 @@ export class Editor {
   snapshot() { return JSON.stringify({ design: this.design, scripts: this.scripts }); }
   restore(s) { ({ design: this.design, scripts: this.scripts } = JSON.parse(s)); }
 
-  /** Changes the design: `fn(draft, scripts)` may change both drafts. One undo step. */
+  /**
+   * Changes the design: `fn(draft, scripts)` may change both drafts. One undo step. The design is
+   * replaced, never changed in place (as by undo and redo), so a page may cache by the design object.
+   */
   change(fn, { merge = null } = {}) {
     const before = this.snapshot();
     const draft = clone(this.design);

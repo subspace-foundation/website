@@ -120,12 +120,20 @@ test("a field changed by hand since a build is the author's: taking the build ba
   assert.equal(el(back, "timer").shown_if, undefined);
 });
 
-test("a row of its own kept in the look is made again in place, and one of another type is kept clear of", () => {
+test("a row of its own kept in the look is made again in place, and one of another type is kept clear of", async () => {
   const a = answers({ picks: { timer: { hide: true } } });
   const author = { key: "show_timer", type: "color", name: "Theirs", default: "#FFFFFF" }; // not a bool: not reused
   const keyOf = (kept) => settingKeys(DESIGN, a, { settings: [kept.key] }, [author, kept]).rows[0].key;
   assert.equal(keyOf({ key: "show_timer_2", type: "bool", name: "Show timer", default: true }), "show_timer_2", "its own again");
   assert.equal(keyOf({ key: "show_timer_2", type: "color", name: "Odd", default: "#000000" }), "show_timer_3", "never over another type");
+  // The build makes the keys the names step shows.
+  const odd = { key: "show_timer_2", type: "color", name: "Odd", default: "#000000" };
+  const made = await build(a, DESIGN, { before: { settings: [odd.key] }, look: [author, odd] });
+  assert.deepEqual(made.settings.map((r) => r.key), ["show_timer_3"]);
+  // Made again in place, it counts once: at the limit, it still fits.
+  const own = { key: "show_timer_2", type: "bool", name: "Show timer", default: true, player: true };
+  const fill = Array.from({ length: LIMITS.settings - 2 }, (_, i) => ({ key: `s${i}`, type: "bool", name: `S${i}`, default: true }));
+  assert.equal(settingsProblems(a, { design: DESIGN, before: { settings: [own.key] }, look: [...fill, author, own] }).parts, undefined);
 });
 
 test("its checks: something to change, names players can tell apart, and the look's count", () => {

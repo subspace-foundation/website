@@ -1849,7 +1849,8 @@ export function settingKeys(design, a, before = null, look = []) {
   const theirs = rowsNow.filter((r) => !mine.has(r.key));
   const wants = settingWants(design, a, before);
   const wanted = new Set(wants.map((w) => freeKey(w.key, [])));
-  const kept = rowsNow.filter((r) => mine.has(r.key) && !wanted.has(r.key));
+  // Its own rows no want takes by its plain key: a new key keeps clear of one of another type.
+  const apart = rowsNow.filter((r) => mine.has(r.key) && !wanted.has(r.key));
   const player = a.who !== "everyone";
   const keys = new Map(), rows = [], taken = [...theirs], used = new Set();
   for (const w of wants) {
@@ -1863,13 +1864,15 @@ export function settingKeys(design, a, before = null, look = []) {
       continue;
     }
     // A kept row of its own type is the one it makes again, in place; one of another type it keeps clear of.
-    const key = freeKey(w.key, [...taken, ...kept.filter((r) => r.type !== w.type)]);
+    const key = freeKey(w.key, [...taken, ...apart.filter((r) => r.type !== w.type)]);
     const row = { key, type: w.type, name: settingName(a, w), default: w.value, ...(player ? { player: true } : {}) };
     taken.push(row);
     rows.push(row);
     used.add(key);
     keys.set(w.id, { key, reused: false, default: w.value, name: row.name });
   }
+  // Those not made again, in place or otherwise, stay beside the new rows (the look's count has them).
+  const kept = rowsNow.filter((r) => mine.has(r.key) && !rows.some((x) => x.key === r.key));
   return { keys, rows, theirs, kept };
 }
 
@@ -1939,7 +1942,8 @@ export const PLAYER_SETTINGS = {
   async build(a, design, { before = null, look = [] } = {}) {
     const base = unpatch(design, before?.patch);
     const parts = new Map(settingParts(base).map((p) => [p.id, p]));
-    const { keys, rows } = settingKeys(base, a, null, (Array.isArray(look) ? look : []).filter((r) => !(before?.settings || []).includes(r?.key)));
+    // Its own rows by key alone (the patch is already taken back): the same keys the names step shows.
+    const { keys, rows } = settingKeys(base, a, { settings: before?.settings ?? [] }, look);
     const patch = [];
     const made = rows.map((r) => ({ what: `The setting ${r.key}, “${r.name}”${r.player ? ": each player sets their own" : ""}`, where: "Look tab, Settings", key: r.key }));
     for (const w of settingWants(base, a)) {
