@@ -743,6 +743,34 @@ class DesignerRuntime(unittest.TestCase):
         # newest line, at scale 2 (32 tall), sits in the middle of its 36.
         self.assertIn("feed_text Rival@50,570 scale 2", text)
 
+    def game_lines(self, text):
+        """Each change of the game clock's texts: [(seconds, [text, ...])]."""
+        return [(float(t), re.findall(r'"([^"]*)"', rest)) for t, rest in re.findall(r"\[\s*([\d.]+)s\] prints: game (.*)", text)]
+
+    def test_the_game_clock_as_the_client_gives_it(self):
+        text = self.run_pack("game_clock", "--duration", "3.1")
+        seen = [texts for _, texts in self.game_lines(text)]
+        self.assertEqual(seen, [
+            ["-:--", "", "", "left -:--!"],        # no clock yet
+            ["1:06", "66", "66", "left 1:06!"],    # 65.2 counting down: rounded up
+            ["1:05", "65", "65", "left 1:05!"],    # 65.8 counting up: rounded down
+            ["0:01", "1", "1", "left 0:01!"],      # 0.4 left, stopped: 0:01 until it is out
+            ["0:00", "0", "0", "left 0:00!"],      # out
+            # below 0: 0 as well, so no change is printed
+            ["35791394:07", "2147483647", "2147483647", "left 35791394:07!"],  # huge: held
+            ["-:--", "", "", "left -:--!"],        # not finite, not a number, a string, not a table
+            ["10:00", "600", "600", "left 10:00!"],  # no up: counting down
+        ], text)
+        times = [t for t, _ in self.game_lines(text)]
+        for at, want in zip(times[1:], [0.25, 0.5, 0.75, 1.0, 1.5, 1.75, 2.75]):
+            self.assertTrue(want <= at < want + 0.15, (times, want))  # at the next draw
+        self.assertNotIn("error", text.lower())
+
+    def test_a_client_without_the_game_clock_holds_its_place(self):
+        text = self.run_pack("game_clock_none", "--duration", "0.5")
+        self.assertEqual([texts for _, texts in self.game_lines(text)], [["-:--", "", "", "left -:--!"]], text)
+        self.assertNotIn("error", text.lower())
+
     def test_name_effects_from_the_zones_data(self):
         # Ten players in view, the nearest 8 with the full effect and 2 with a glow alone. ALL at
         # 1 s puts effects on them; a message that breaks the spec's rules is ignored; SET at 3 s

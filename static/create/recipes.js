@@ -170,12 +170,16 @@ export function digitFont(format) {
 
 // ---- the HUD timer ----------------------------------------------------------------------------
 
-/** What the timer can count. The game mode's own clock waits for the client (oss-client#622). */
+/** What the timer can count: a counter of the design's own, the arena's timer, or the game mode's clock. */
 export const TIMER_COUNTS = [
   { id: "down", label: "Down to zero", help: "From the time you set down to 0:00, then it stops." },
   { id: "up", label: "Up from zero", help: "From 0:00 up, until the time you set (or for ever, at 0)." },
   { id: "arena", label: "The arena's timer", help: "The time the arena's own timer has left, when the arena runs one. It shows nothing while there's none, and the arena starts and stops it, so there are no moments to pick." },
+  { id: "game", label: "The game's clock", help: "The clock of the game mode the zone runs: a round's time left, or the time played, as the game mode counts it. It shows -:-- while there's none, and the game mode starts and stops it, so there are no moments to pick. Needs designer runtime 1.12.0." },
 ];
+
+/** Whether the timer counts with a counter of its own (down or up), not a clock it shows. */
+export const timerCounting = (a) => a.count === "down" || a.count === "up";
 
 /** The moments each control of a counting timer can follow: a rule's moment (rules.js). */
 export const TIMER_MOMENTS = {
@@ -268,7 +272,7 @@ export const clockText = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart
  * moments of its own), the tick only with the warning, the end only when the count has an end.
  */
 export function timerSoundRoles(a) {
-  if (a.count === "arena") return [];
+  if (!timerCounting(a)) return [];
   const ends = a.count === "down" || Number(a.seconds) > 0;
   return TIMER_SOUNDS.map((s) => s.id).filter((id) => (id !== "tick" || (a.warn && ends)) && (id !== "end" || ends));
 }
@@ -287,7 +291,8 @@ export function freeFile(dir, stem, ext, taken, mine = new Set()) {
 /** Why the answers can't make a timer yet, by step id: { [step]: message }. Empty when they can. */
 export function timerProblems(a) {
   const out = {};
-  const counting = a.count !== "arena";
+  if (!TIMER_COUNTS.some((c) => c.id === a.count)) out.count = "Pick what the timer counts.";
+  const counting = timerCounting(a);
   if (counting) {
     const s = Number(a.seconds);
     if (!Number.isInteger(s) || s < 0 || s > MAX_SECONDS) out.count = `The time is whole seconds from 0 to ${MAX_SECONDS} (99:59).`;
@@ -328,10 +333,10 @@ export const HUD_TIMER = {
   noun: "timer",
   styles: timerStyles,
   sample: "1:23",
-  blurb: "A clock on the HUD that counts down, counts up or shows the arena's timer, in a box the player can move and resize.",
+  blurb: "A clock on the HUD that counts down, counts up, or shows the arena's timer or the game's clock, in a box the player can move and resize.",
   steps: [
-    { id: "count", title: "What it counts", help: "A counter of the design counts the seconds; or the timer shows the arena's own." },
-    { id: "moments", title: "Start, stop and reset", help: "What starts the clock, stops it and puts it back. Start always starts again from the top.", skip: (a) => a.count === "arena" },
+    { id: "count", title: "What it counts", help: "A counter of the design counts the seconds; or the timer shows the arena's timer or the game's clock." },
+    { id: "moments", title: "Start, stop and reset", help: "What starts the clock, stops it and puts it back. Start always starts again from the top.", skip: (a) => !timerCounting(a) },
     { id: "look", title: "How it looks", help: "Its shape, the number style and the colours. A grid font is an image of 16 × 6 characters: the digit styles are made for you." },
     { id: "place", title: "Where it starts", help: "Where the box starts on the screen. Players move and resize it in the client's layout editor, like every HUD part; this is only where it starts." },
     { id: "sounds", title: "Sounds", help: "Sounds of your own (WAV, WA2 or Ogg Vorbis, at most 10 seconds), one of the pack's, or a tone made here." },
@@ -366,7 +371,7 @@ export const HUD_TIMER = {
     let gid = "timer";
     for (let n = 2; (takenEl.has(gid) && !mine("elements").has(gid)) || takenPanels.has(gid); n++) gid = `timer_${n}`;
     const id = (part) => freeId(`${gid}-${part}`, takenEl, mine("elements"));
-    const counting = a.count !== "arena";
+    const counting = timerCounting(a);
     const cid = counting ? freeId(gid, new Set((design.counters || []).map((c) => c.id)), mine("counters"), "_") : null;
     const secs = clampInt(a.seconds, 0, MAX_SECONDS, 120);
     const takenFiles = new Set(paths);
@@ -429,7 +434,7 @@ export const HUD_TIMER = {
     const text = {
       id: id("text"), kind: "text", parent: gid,
       x: left + w / 2, y: top + titleH + pad + textH / 2 - line / 2 + fy * (font ? line * scale : 16),
-      text: counting ? `{counter.${cid}:clock}` : "{scores.timer:clock}",
+      text: counting ? `{counter.${cid}:clock}` : a.count === "game" ? "{game.clock:clock}" : "{scores.timer:clock}",
       opts: { color: a.color, align: "center", scale, ...(font ? { font } : {}) },
     };
     if (a.shape === "plain") text.outline = { color: "#000000", width: 1 };

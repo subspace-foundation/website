@@ -9,7 +9,7 @@
 
 import { designLines, luaValue, readDesign, withPack, isPanelGroup, DESIGN_PATH, RUNTIME_PATH, MAIN_PATH, MAIN_LUA_STUB, DESIGN_FORMAT, RUNTIME_VERSION } from "./design.js";
 import { initScripts, splitLines, mainEnding } from "./scripts.js";
-import { GROUPS, KINDS, groupOf, eventTokensIn, runtimeNeeded } from "./editor.js";
+import { GROUPS, KINDS, groupOf, eventTokensIn, countsMyKillsInARow } from "./editor.js";
 import { fieldByKey } from "./help.js";
 import { ACTIONS, actionKind, ruleTitle } from "./rules.js";
 import { ON_TOP_LINES } from "./open.js";
@@ -891,7 +891,7 @@ function arenaGaps(main) {
  * layers turned into Lua count them without ending the count on entering an arena.
  */
 export function arenaUpdate(design, scripts = {}) {
-  const runtime = runtimeNeeded(design, scripts) === OLD_ARENA && olderThan(design.runtime, OLD_ARENA);
+  const runtime = countsMyKillsInARow(design, scripts) && olderThan(design.runtime, OLD_ARENA);
   const turned = typeof scripts[MAIN_PATH] === "string" ? arenaGaps(scripts[MAIN_PATH]).length : 0;
   return runtime || turned ? { runtime, turned, from: design.runtime ?? null } : null;
 }

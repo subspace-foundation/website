@@ -15,9 +15,11 @@ import { hasBindings, BIND_RUNTIME } from "./bind.js";
  * draw), name effects 1.11.0, and a rule counting my kills in a row 1.11.1 (entering an arena
  * ends the count there, as the pack creator's help says; 1.11.0 counted on across arenas), as does
  * the pack's own Lua asking the runtime for that count (`design.chain('kill.mine', secs)`), in
- * `scripts` (path -> text, the pack's own scripts).
+ * `scripts` (path -> text, the pack's own scripts), and a text showing the game mode's clock
+ * ({game.clock}), in the design or the pack's own Lua, 1.12.0.
  */
 export function runtimeNeeded(design, scripts = {}) {
+  if (usesGameClock(design) || scriptsShowGameClock(scripts)) return "1.12.0";
   if (chainsMyKills(design) || scriptsChainMyKills(scripts)) return "1.11.1";
   if (Array.isArray(design.name_effects) && design.name_effects.length) return "1.11.0";
   if (usesLookTest(design) || burstsAtFeed(design)) return "1.10.0";
@@ -31,12 +33,40 @@ export function runtimeNeeded(design, scripts = {}) {
   return null;
 }
 
+/** Whether a text shows the game mode's clock: {game.clock}, with or without a format. */
+export const GAME_CLOCK = /\{game\.clock(?::[A-Za-z]*)?\}/;
+// A text the runtime fills, as written in the design: an element's own (or a look-bound text's
+// default), a feed line's parts, a Set's new text or a show's vars. (A panel's title fills only
+// the look's own tokens.)
+function designTexts(design) {
+  const out = [];
+  const add = (v) => {
+    if (typeof v === "string") out.push(v);
+    else if (v && typeof v === "object" && typeof v.default === "string") out.push(v.default);
+  };
+  for (const e of design.elements || []) {
+    add(e.text);
+    out.push(...feedTexts(e));
+  }
+  for (const r of design.rules || []) for (const a of r.actions || []) {
+    add(a.value);
+    if (a.act === "show" && a.vars && typeof a.vars === "object") Object.values(a.vars).forEach(add);
+  }
+  return out;
+}
+// A text showing the game mode's clock (runtime 1.12.0), in the design or in the pack's own Lua (a
+// layer turned into Lua fills its text with design.fill).
+const usesGameClock = (design) => designTexts(design).some((t) => GAME_CLOCK.test(t));
+const scriptsShowGameClock = (scripts) => Object.values(scripts || {}).some((text) => typeof text === "string" && GAME_CLOCK.test(text));
+
 // A rule that counts my kills in a row (`within` on "I make a kill"): 1.11.1 ends the count on
 // entering an arena, as my death ends it.
 const chainsMyKills = (design) => (design.rules || []).some((r) => r.when === "kill.mine" && typeof r.within === "number" && r.within > 0);
 // The pack's own Lua reading that count from the runtime: design.chain('kill.mine', secs).
 const CHAIN_MY_KILLS = /\bdesign\s*\.\s*chain\s*\(\s*(['"])kill\.mine\1/;
 const scriptsChainMyKills = (scripts) => Object.values(scripts || {}).some((text) => typeof text === "string" && CHAIN_MY_KILLS.test(text));
+/** Whether the design counts my kills in a row, in its rules or its own Lua (what 1.11.1 changed). */
+export const countsMyKillsInARow = (design, scripts = {}) => chainsMyKills(design) || scriptsChainMyKills(scripts);
 
 /** The tokens that name the kill that showed an element (runtime 1.9.0), as {event.<name>}. */
 export const EVENT_TOKENS = ["killer.name", "killer.freq", "killer.ship", "killed.name", "killed.freq", "killed.ship", "bounty", "flags"];

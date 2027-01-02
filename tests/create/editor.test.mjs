@@ -69,8 +69,37 @@ test("the pack's own Lua asking for my kills in a row needs 1.11.1 too", () => {
   assert.equal(ed.design.runtime, RUNTIME_VERSION, "an edit moves it, as for any newer need");
 });
 
+test("a text showing the game mode's clock needs 1.12.0, wherever the runtime fills it; other texts don't", () => {
+  const el = (e) => ({ ...blank(), elements: [{ id: "t", kind: "text", anchor: "top-left", x: 0, y: 0, opts: {}, ...e }] });
+  const act = (a) => ({ ...blank(), rules: [{ id: "r", when: "load", actions: [a] }] });
+  assert.equal(runtimeNeeded(el({ text: "{game.clock:clock}" })), "1.12.0", "m:ss");
+  assert.equal(runtimeNeeded(el({ text: "left: {game.clock}" })), "1.12.0", "whole seconds");
+  assert.equal(runtimeNeeded(el({ text: "{game.clock:int}" })), "1.12.0");
+  assert.equal(runtimeNeeded(el({ text: { look: "t", default: "{game.clock:clock}" } })), "1.12.0", "a look-bound text's default");
+  assert.equal(runtimeNeeded(el({ kind: "group", title: "{game.clock:clock}" })), null, "a panel's title fills only the look's tokens");
+  assert.equal(runtimeNeeded(el({ kind: "feed", feed: { line: [{ text: "at {game.clock:clock}" }] } })), "1.12.0", "a feed line's part");
+  assert.equal(runtimeNeeded(act({ act: "set", target: "t", field: "text", value: "{game.clock:clock}" })), "1.12.0", "a Set's new text");
+  assert.equal(runtimeNeeded(act({ act: "show", target: "t", vars: { at: "{game.clock:clock}" } })), "1.12.0", "a show's vars");
+  // Not the clock: another token, a misspelt one, or the words without braces.
+  assert.equal(runtimeNeeded(el({ text: "{scores.timer:clock}" })), null);
+  assert.equal(runtimeNeeded(el({ text: "{game.clocks}" })), null);
+  assert.equal(runtimeNeeded(el({ text: "game.clock" })), null);
+  assert.equal(runtimeNeeded(act({ act: "hide", target: "t", vars: { at: "{game.clock}" } })), null, "only a show fills vars");
+  assert.equal(runtimeNeeded(el({ text: { look: "t", default: "{scores.timer:clock}" } })), "1.7.0", "a bound text (1.7.0) whose default isn't the clock");
+  // It outranks every older need.
+  assert.equal(runtimeNeeded({ ...el({ text: "{game.clock:clock}" }), rules: [{ id: "r", when: "kill.mine", within: 3, actions: [] }] }), "1.12.0");
+  // In the pack's own Lua, as a layer turned into Lua fills it.
+  const main = (line) => ({ "scripts/main.lua": `local design = require('designer.runtime').load() -- designer\n${line}\n` });
+  assert.equal(runtimeNeeded(blank(), main("local str = design.fill('{game.clock:clock}', vars)")), "1.12.0");
+  assert.equal(runtimeNeeded(blank(), main("local str = design.fill('{scores.timer:clock}', vars)")), null);
+  const ed = new Editor({ ...blank(), runtime: "1.11.1" });
+  const t = ed.add("text");
+  ed.set(t, "text", "{game.clock:clock}");
+  assert.equal(ed.design.runtime, "1.12.0", "a design that starts showing it moves to it");
+});
+
 test("a design moves to this runtime when it starts using what its own can't draw", () => {
-  assert.equal(RUNTIME_VERSION, "1.11.1");
+  assert.equal(RUNTIME_VERSION, "1.12.0");
   const ed = new Editor(blank());
   const t = ed.add("text");
   ed.addRule({ id: "r", when: "kill.mine", actions: [] });

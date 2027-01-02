@@ -158,6 +158,46 @@ test("the arena's timer skips the moments, and its sounds step says why there ar
   assert.match(t.host.textContent, /no moments to play sounds at/);
 });
 
+test("the game's clock: no moments, time or sounds; its notes; a second build and Undo", async () => {
+  const t = panel();
+  await t.settle();
+  await t.button("The game's clock").click();
+  await t.settle();
+  assert.equal(t.labelled("Minutes"), null, "no time to set");
+  assert.match(t.host.textContent, /counts as the game mode's own HUD does/);
+  assert.match(t.host.textContent, /shows -:-- while there's none/);
+  const text = () => t.ed.design.elements.find((e) => e.id === "timer-text").text;
+  assert.equal(text(), "{game.clock:clock}");
+  assert.deepEqual([t.ed.design.counters, t.ed.design.rules], [[], []]);
+  assert.equal(t.ed.design.runtime, "1.12.0", "the design moves to the runtime that reads the clock");
+  assert.equal(t.ed.past.length, 1);
+  // The arena's timer now points at the game's clock for a round's time.
+  await t.button("The arena's timer").click();
+  await t.settle();
+  assert.equal(text(), "{scores.timer:clock}");
+  assert.match(t.host.textContent, /pick The game's clock/);
+  assert.doesNotMatch(t.host.textContent, /comes when the client lets packs read it/);
+  await t.button("The game's clock").click();
+  await t.settle();
+  assert.equal(t.ed.past.length, 1, "the answers join one step");
+  await t.button("Next").click();
+  assert.equal(t.title(), "2. How it looks");
+  assert.equal(t.labelled("Warn in the last seconds"), null, "no last seconds");
+  await t.button("Box with a title").click();
+  await t.settle();
+  assert.ok(t.ed.design.elements.some((e) => e.id === "timer-title"), "a second build");
+  assert.equal(text(), "{game.clock:clock}");
+  await t.button("Next").click();
+  await t.button("Next").click();
+  assert.equal(t.title(), "4. Sounds");
+  assert.match(t.host.textContent, /The game's clock starts and stops on its own/);
+  await t.button("Next").click();
+  assert.match(t.host.textContent, /The stage runs no game mode, so the timer shows -:-- here/);
+  t.ed.undo();
+  await t.settle();
+  assert.deepEqual(t.ed.design.elements, [], "Undo takes the timer back");
+});
+
 test("the moments: a control's arena text and key are asked for only when it needs them", async () => {
   const t = panel();
   await t.settle();
