@@ -81,6 +81,8 @@ test("a text showing the game mode's clock needs 1.12.0, wherever the runtime fi
   assert.equal(runtimeNeeded(el({ kind: "group", title: "{game.clock:clock}" })), null, "a panel's title fills only the look's tokens");
   assert.equal(runtimeNeeded(el({ kind: "feed", feed: { line: [{ text: "at {game.clock:clock}" }] } })), "1.12.0", "a feed line's part");
   assert.equal(runtimeNeeded(act({ act: "set", target: "t", field: "text", value: "{game.clock:clock}" })), "1.12.0", "a Set's new text");
+  assert.equal(runtimeNeeded(act({ act: "set", target: "t", field: "opts.color", value: "{game.clock:clock}" })), null, "a Set of another field draws no text");
+  assert.equal(runtimeNeeded(act({ act: "set", counter: "c", field: "text", value: "{game.clock:clock}" })), null, "a counter's Set draws no text");
   assert.equal(runtimeNeeded(act({ act: "show", target: "t", vars: { at: "{game.clock:clock}" } })), "1.12.0", "a show's vars");
   // Not the clock: another token, a misspelt one, or the words without braces.
   assert.equal(runtimeNeeded(el({ text: "{scores.timer:clock}" })), null);

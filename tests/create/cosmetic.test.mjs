@@ -51,7 +51,10 @@ test("the design's game state: goal and flag-win rules, the nearest flag, {score
   // Where the runtime draws a token as written, it reads no game state: a panel's title, a hide's vars.
   assert.deepEqual(designGameState({
     elements: [{ id: "p", kind: "group", title: "{game.clock:clock} {scores.timer:clock}" }],
-    rules: [{ id: "r", when: "load", actions: [{ act: "hide", target: "p", vars: { a: "{game.clock}", b: "{scores.teams.0}" } }] }],
+    rules: [{ id: "r", when: "load", actions: [
+      { act: "hide", target: "p", vars: { a: "{game.clock}", b: "{scores.teams.0}" } },
+      { act: "set", target: "p", field: "opts.color", value: "{game.clock} {scores.teams.0}" },
+    ] }],
   }), []);
   // A feed line's part is filled like a text.
   assert.deepEqual(designGameState({ elements: [{ id: "f", kind: "feed", feed: { line: [{ text: "{scores.teams.0}" }, { text: "{game.clock}" }] } }] }),
