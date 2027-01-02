@@ -527,6 +527,18 @@ test("a setting the zone sets for everyone isn't one players can change: no “t
   await two.settle();
   assert.match(two.host.textContent, /it's shown while the setting show_timer is on, which the zone sets for everyone/);
   assert.doesNotMatch(two.host.textContent, /they can already/);
+  // A key with no setting row, or one player row beside one zone row: neither claim.
+  const odd = structuredClone(DESIGN);
+  el(odd, "timer").shown_if = { look: "gone", equals: true, default: true };
+  el(odd, "feed-who").opts.color = { look: "mine", default: "#60E070" };
+  el(odd, "feed-also").opts.color = { look: "ours", default: "#60E070" };
+  el(odd, "feed-what").opts.color = { look: "ours", default: "#FF6060" };
+  const three = panel([{ key: "mine", type: "color", name: "Mine", default: "#60E070", player: true },
+    { key: "ours", type: "color", name: "Ours", default: "#60E070" }], { design: odd });
+  await three.settle();
+  assert.match(three.host.textContent, /it's shown while the setting gone is on(?!, which)/);
+  assert.match(three.host.textContent, /its words' colours are the settings mine, ours(?!, which)/);
+  assert.doesNotMatch(three.host.textContent, /they can already|the zone sets/);
 });
 
 test("Undo then Finish makes the bindings again", async () => {
@@ -574,6 +586,19 @@ test("with a problem in the answers, it says Back to the editor keeps the last b
   assert.match(t.host.textContent, /Back to the editor now keeps the last build that worked, without these answers\./);
   await t.click("Back to the editor");
   assert.equal(t.rows.now[0].name, "Show timer", "the last good build's name");
+  // Undo took the build back: there's nothing to keep, so no such note.
+  const undone = panel();
+  await undone.settle();
+  await undone.tickBox("timer: Players can hide it");
+  undone.ed.undo();
+  await undone.settle();
+  await undone.click("Next");
+  const gone = undone.host.labelled("Name of the setting: Shows or hides timer");
+  gone.value = "";
+  await gone.fire("input");
+  await undone.settle();
+  assert.match(undone.host.textContent, /Each name is/);
+  assert.doesNotMatch(undone.host.textContent, /keeps the last build/);
   // Nothing picked yet: nothing built, so nothing to keep, and no such note.
   const none = panel();
   await none.settle();

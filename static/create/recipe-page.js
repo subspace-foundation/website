@@ -462,7 +462,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     const other = Object.entries(p).find(([k]) => k !== step.id);
     const problem = mine || (other ? `${steps().find((s) => s.id === other[0])?.title ?? "Another step"}: ${other[1]}` : "");
     // Leaving now keeps the last build that worked: the answers with a problem aren't in it.
-    const keptNote = problem && cur && !isEmptyBuild(cur) && !recipe.none?.(answers, ed().design, ours(), lookRows()?.settings ?? null)
+    const keptNote = problem && cur && !isEmptyBuild(cur) && (showsLastBuild() || ours()?.changed)
+      && !recipe.none?.(answers, ed().design, ours(), lookRows()?.settings ?? null)
       ? " Back to the editor now keeps the last build that worked, without these answers." : "";
     say(problem ? problem + keptNote : note || stillNamed(), !!(problem || note));
     nextBtn.disabled = !!mine;
@@ -1167,8 +1168,16 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
   const SETTINGS_QUESTIONS = {
     parts: () => {
       const list = settingParts(ed().design, ours());
-      // Whether players set every one of these look keys themselves (`player = true`).
-      const byPlayers = (keys) => keys.every((k) => (lookRows()?.settings ?? []).some((r) => r?.key === k && r.player === true));
+      // Who sets these look keys: "players" when each player sets every one (`player = true`), "zone"
+      // when the zone sets every one for everyone, else null (mixed, no such row, or the look unread).
+      const setBy = (keys) => {
+        const rows = keys.map((k) => (lookRows()?.settings ?? []).find((r) => r?.key === k));
+        if (rows.every((r) => r?.player === true)) return "players";
+        if (rows.every((r) => r && r.player !== true)) return "zone";
+        return null;
+      };
+      const lead = (keys) => (setBy(keys) === "players" ? "they can already: " : "");
+      const tail = (keys) => (setBy(keys) === "zone" ? ", which the zone sets for everyone" : "");
       if (!list.length) return [];
       const pick = (p, k, text, why) => {
         const c = el("input", { type: "checkbox", class: "c2-check", checked: !why && !!answers.picks[p.id]?.[k], disabled: !!why, "aria-label": `${p.id}: ${text}` });
@@ -1177,11 +1186,11 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       };
       return list.map((p) => field(p.id, el("div", {},
         pick(p, "hide", "Players can hide it", p.canHide ? null
-          : p.shownBy ? `${byPlayers([p.shownBy]) ? "they can already: " : ""}it's shown ${p.shownOn ? "while" : "by"} the setting ${p.shownBy}${p.shownOn ? " is on" : ""}${byPlayers([p.shownBy]) ? "" : ", which the zone sets for everyone"}`
+          : p.shownBy ? `${lead([p.shownBy])}it's shown ${p.shownOn ? "while" : "by"} the setting ${p.shownBy}${p.shownOn ? " is on" : ""}${tail([p.shownBy])}`
           : "it has a Shown while of yours"),
         pick(p, "colour", p.colours.length > 1 ? `They can change the colours of its words (${p.colours.length} colours, a setting each)` : "They can change the colour of its words",
           p.colours.length ? null
-            : p.colourKeys.length ? `${byPlayers(p.colourKeys) ? "they can already: " : ""}its words' colours are the ${p.colourKeys.length === 1 ? "setting" : "settings"} ${p.colourKeys.join(", ")}${byPlayers(p.colourKeys) ? "" : `, which the zone sets for everyone`}`
+            : p.colourKeys.length ? `${lead(p.colourKeys)}its words' colours are the ${p.colourKeys.length === 1 ? "setting" : "settings"} ${p.colourKeys.join(", ")}${tail(p.colourKeys)}`
             : "none of its words has a hex colour of its own"))));
     },
     names: () => {

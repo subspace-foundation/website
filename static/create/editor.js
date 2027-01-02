@@ -285,7 +285,8 @@ export class Editor {
 
   /**
    * Takes the last undo step back and forgets it, with no Redo: for a step that, all said and done,
-   * changed nothing the author asked for (its answers taken back), so no empty step is left.
+   * changed nothing the author asked for (its answers taken back), so no empty step is left. (A
+   * state the step pushed off the far end of a full history isn't brought back.)
    */
   dropStep() {
     if (!this.past.length) return false;
