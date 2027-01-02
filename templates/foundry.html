@@ -32,6 +32,20 @@
         <label for="fd-feature">Show</label>
         <span class="select-wrap"><select id="fd-feature" class="select"><option value="">Every game mode</option></select></span>
       </div>
+      <div class="fd-find" id="fd-find" hidden>
+        <form class="field fd-search" id="fd-search" role="search" novalidate>
+          <label for="fd-q">Search names and pilots</label>
+          <span class="fd-search-row"><input id="fd-q" class="input" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="e.g. duel or Nova"><button class="btn btn-secondary btn-sm" type="submit">Search</button></span>
+        </form>
+        <div class="field">
+          <label for="fd-pilot">Pilot</label>
+          <span class="select-wrap"><select id="fd-pilot" class="select"><option value="">Everyone</option></select></span>
+        </div>
+        <div class="field">
+          <label for="fd-sort">Order</label>
+          <span class="select-wrap"><select id="fd-sort" class="select"><option value="new">Newest first</option><option value="kept">Most kept</option></select></span>
+        </div>
+      </div>
       <p class="fd-byline" id="fd-byline" hidden></p>
       <p class="hint" id="fd-empty" hidden>Nothing shared here yet.</p>
       <ul class="fd-list" id="fd-list"></ul>

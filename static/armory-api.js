@@ -251,16 +251,23 @@ export function foundry(fetchImpl = globalThis.fetch) {
   return {
     /** A page of shared items of `kind` (a game mode, or a kind of file; "" for every kind), newest
         share first: { items, page, next, per_page }. `feature` filters game modes; `madeBy`, a
-        pilot name, keeps only that pilot's work (website#641). */
-    list: ({ kind = "mode", feature = "", page = 1, madeBy = "" } = {}) => {
+        pilot name, keeps only that pilot's work (website#641); `search`, words, keeps what has a
+        word starting with each in its name or its maker's; `sort` "kept" puts the most kept first
+        (website#334, site-service#72). */
+    list: ({ kind = "mode", feature = "", page = 1, madeBy = "", search = "", sort = "" } = {}) => {
       const q = new URLSearchParams();
       if (kind) q.set("kind", kind);
       if (feature && kind === "mode") q.set("feature", feature);
       if (madeBy) q.set("made_by", madeBy);
+      if (search) q.set("q", search);
+      if (sort && sort !== "new") q.set("sort", sort);
       if (page > 1) q.set("page", String(page));
       const s = q.toString(); // not q.size: Safari before 17 has no size, and it would drop the query
       return call(s ? `${FOUNDRY}?${s}` : FOUNDRY);
     },
+    /** Everyone who shared something, A to Z, with how many items each: { pilots: [{ name, count }] }
+        (site-service#72). A service without it answers 404. */
+    pilots: () => call(`${FOUNDRY}/pilots`),
     get: (fid) => call(at(fid)),
     /** A shared file's bytes: { ok, bytes }. */
     fileBytes: (fid) => bytesOf(fetchImpl, `${at(fid)}/file`),

@@ -70,6 +70,19 @@ class FoundryPageTest(unittest.TestCase):
         self.assertNotIn("innerHTML", js)
 
 
+    def test_search_pilot_and_order_hidden_until_the_service_has_them(self):
+        # website#334: one row, hidden until /api/foundry/pilots answers (site-service#72); each
+        # control labelled, the search a search landmark that the page's module submits.
+        self.assertRegex(self.html, r'<div class="fd-find" id="fd-find" hidden>')
+        self.assertRegex(self.html, r'<form[^>]*id="fd-search"[^>]*role="search"')
+        self.assertIn('<label for="fd-q">Search names and pilots</label>', self.html)
+        self.assertRegex(self.html, r'<input id="fd-q"[^>]*type="search"[^>]*maxlength="200"')
+        self.assertIn('<label for="fd-pilot">Pilot</label>', self.html)
+        self.assertIn('<label for="fd-sort">Order</label>', self.html)
+        self.assertIn('<option value="new">Newest first</option><option value="kept">Most kept</option>', self.html)
+        api = (build.ROOT / "static/armory-api.js").read_text()
+        self.assertIn("${FOUNDRY}/pilots", api)
+
     def test_category_and_kind_menus_and_the_zoom_view(self):
         # website#573: Dare's two menus (the Kind one hidden until a graphic category needs it) and
         # the dialog that shows a graphic's whole sheet; sprites.js is loaded only by foundry.js.
