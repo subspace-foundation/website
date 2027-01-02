@@ -200,7 +200,7 @@ test("a broken design still opens, as files, and says why", async () => {
   const n = await openPack(await pack(named));
   assert.equal(n.kind, "lua");
   assert.equal(n.design, null);
-  assert.match(n.designProblem, /design\.lua line 3: elements should be a list of tables, .*not named fields\./);
+  assert.match(n.designProblem, /design\.lua line 3: elements should be a list of tables, .*not a table of named fields\./);
 });
 
 test("what the client refuses fails a check, in the spec's words", async () => {

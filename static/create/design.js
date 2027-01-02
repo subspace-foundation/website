@@ -358,9 +358,12 @@ const isTable = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
  * The first place `design` isn't the shape the editor writes and the runtime walks, as
  * { line, message }, or null. Elements, rules and counters are lists (Lua's { ... } with no named
  * fields) of tables, as are an element's states and its feed's line, and a rule's actions; a feed
- * is a table, and keys a list of key names. The runtime walks each list with ipairs, so named
- * fields are never read and a nil ends the list early; an element, state, rule, action or counter
- * that isn't a table stops the pack. (The runtime skips a feed or a feed's part that isn't a table,
+ * is a table, and keys a list of key names. Each element and counter has an id, and each rule a
+ * when: the runtime looks them up by those, and a missing one stops the pack as it loads. The
+ * runtime walks each list with ipairs, so named fields are never read and a nil before another
+ * entry ends the list early; an element, state, rule, action or counter that isn't a table stops
+ * the pack. What the runtime reads as none is none here too: false for any of these lists or a
+ * feed, and nils at a list's end. (The runtime skips a feed or a feed's part that isn't a table,
  * but the editor's feed tools don't: it's put right in the file all the same.) An empty table ({})
  * reads as an empty list, so where a table is wanted it is made one here: it writes back as {} all
  * the same. `at` holds the lines parse kept.
@@ -372,13 +375,22 @@ function shapeProblem(design, at) {
     if (Array.isArray(owner[key]) && !owner[key].length) owner[key] = {};
     return owner[key];
   };
+  // What the runtime reads as none: `false` where it takes `x or {}` (or checks a feed's type) is
+  // taken out, the same in Lua, so no tool of the editor's meets it; and a list's trailing nils,
+  // where ipairs stops all the same, go.
+  const none = (owner, key) => {
+    if (owner[key] === false) delete owner[key];
+    const v = owner[key];
+    if (Array.isArray(v)) while (v.length && v.at(-1) === null) v.pop();
+    return v;
+  };
   // The list at owner[key] (name, as Lua writes its path) and each of its entries a table; `inner`
   // checks an entry further.
   const list = (owner, key, name, line, inner = () => null) => {
-    const v = owner[key];
+    const v = none(owner, key);
     if (v === undefined) return null;
     const here = lineOf(owner, key, line);
-    if (!Array.isArray(v)) return { line: here, message: `${name} should be a list of tables, { { ... }, { ... } }${isTable(v) ? ", not named fields" : ""}.` };
+    if (!Array.isArray(v)) return { line: here, message: `${name} should be a list of tables, { { ... }, { ... } }${isTable(v) ? ", not a table of named fields" : ""}.` };
     for (let i = 0; i < v.length; i++) {
       const x = tableAt(v, i);
       const there = lineOf(v, i, here);
@@ -388,25 +400,31 @@ function shapeProblem(design, at) {
     }
     return null;
   };
+  // A field the runtime looks each entry up by: an element's and a counter's id, a rule's moment.
+  const needs = (x, key, name, line, what, like) =>
+    (x[key] === undefined ? { line, message: `${name} has no ${key}, but each ${what} needs one, like ${key} = ${like}.` } : null);
   const element = (e, name, line) => {
+    const id = needs(e, "id", name, line, "element", "'title'");
+    if (id) return id;
     const states = list(e, "states", `${name}.states`, line);
     if (states) return states;
-    if (e.feed === undefined) return null;
+    if (none(e, "feed") === undefined) return null;
     const feed = tableAt(e, "feed");
     if (!isTable(feed)) return { line: lineOf(e, "feed", line), message: `${name}.feed should be a table, { line = { ... } }.` };
     return list(feed, "line", `${name}.feed.line`, lineOf(e, "feed", line));
   };
-  const rule = (r, name, line) => list(r, "actions", `${name}.actions`, line);
+  const rule = (r, name, line) => needs(r, "when", name, line, "rule", "'load'") || list(r, "actions", `${name}.actions`, line);
+  const counter = (c, name, line) => needs(c, "id", name, line, "counter", "'timer'");
   // The keys the runtime binds at load, by name.
   const keys = () => {
-    const v = design.keys;
+    const v = none(design, "keys");
     if (v === undefined) return null;
     const here = lineOf(design, "keys", 1);
-    if (!Array.isArray(v)) return { line: here, message: `keys should be a list of key names, { 'F1', 'F2' }${isTable(v) ? ", not named fields" : ""}.` };
+    if (!Array.isArray(v)) return { line: here, message: `keys should be a list of key names, { 'F1', 'F2' }${isTable(v) ? ", not a table of named fields" : ""}.` };
     const i = v.findIndex((k) => typeof k !== "string");
     return i < 0 ? null : { line: lineOf(v, i, here), message: `keys[${i + 1}] is ${v[i] === null ? "nil" : "not a key name"}, but each entry of keys should be one, like 'F1'.` };
   };
-  return list(design, "elements", "elements", 1, element) || list(design, "rules", "rules", 1, rule) || list(design, "counters", "counters", 1) || keys();
+  return list(design, "elements", "elements", 1, element) || list(design, "rules", "rules", 1, rule) || list(design, "counters", "counters", 1, counter) || keys();
 }
 
 /**

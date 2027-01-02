@@ -1,7 +1,7 @@
 // The design editor page's own helpers, which need no DOM: the pack-size line and sound lengths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, lookIssuesOf, lookBadge, lookReasons,
+import { packSizeNote, sizeRefusal, ifItFits, soundSeconds, effectControl, panelControl, toolbarFor, hasTurnTiming, frameChoices, lookIssuesOf, lookBadge, lookReasons,
   arenaNotice, arenaDismissKey } from "../../static/create/editor-page.js";
 import { wavBytes, soundPath, TONES, TONE_RATE } from "../../static/create/sounds.js";
 import { fieldByKey, fieldProblem, EFFECTS } from "../../static/create/help.js";
@@ -288,4 +288,15 @@ test("the arena update's line says what's behind and what Update changes, with U
   await buttons[1].fire("click");
   assert.deepEqual(calls, ["update", "dismiss"]);
   assert.notEqual(arenaDismissKey("a.pack"), arenaDismissKey("b.pack"), "one dismissal for each pack");
+});
+
+test("the frame picker: the whole image, each frame, a frame of its own as Custom, and a hand-written frame that isn't a list as written", () => {
+  const frames = [[0, 0, 16, 16], [16, 0, 16, 16]];
+  const base = [["", "The whole image"], ["0", "Frame 1: 0, 0, 16, 16"], ["1", "Frame 2: 16, 0, 16, 16"]];
+  assert.deepEqual(frameChoices(frames, undefined), { choices: base, picked: "" });
+  assert.deepEqual(frameChoices(frames, [16, 0, 16, 16]), { choices: base, picked: "1" });
+  assert.deepEqual(frameChoices(frames, [4, 4, 8, 8]), { choices: [...base, ["custom", "Custom: 4, 4, 8, 8", true]], picked: "custom" });
+  for (const [v, shown] of [["a", '"a"'], [5, "5"], [{ x: 0 }, '{"x":0}']]) {
+    assert.deepEqual(frameChoices(frames, v), { choices: [...base, ["custom", `Custom: ${shown}`, true]], picked: "custom" }, shown);
+  }
 });

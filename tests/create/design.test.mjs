@@ -51,23 +51,30 @@ test("a hand-written design the editor and the runtime can't walk is a read prob
   const read = (body) => readDesign(`return {\n  format = 1,\n${body}\n}`);
   const cases = [
     // [what's written, its line, what's said]
-    ["  elements = { a = { id = 'a', kind = 'text' } },", 3, /^elements should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}, not named fields\.$/],
+    ["  elements = { a = { id = 'a', kind = 'text' } },", 3, /^elements should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}, not a table of named fields\.$/],
     ["  rules = 'none',", 3, /^rules should be a list of tables, \{ \{ \.\.\. \}, \{ \.\.\. \} \}\.$/],
     ["  counters = 4,", 3, /^counters should be a list of tables/],
     ["  elements = {\n    { id = 'a', kind = 'text' },\n    3,\n  },", 5, /^elements\[2\] is not a table, but each entry of elements should be a table, \{ \.\.\. \}\.$/],
-    ["  rules = {\n    { id = 'r', when = 'load' },\n    nil,\n  },", 5, /^rules\[2\] is nil, but each entry of rules should be a table/],
+    ["  rules = {\n    { id = 'r', when = 'load' },\n    nil,\n    { id = 's', when = 'load' },\n  },", 5, /^rules\[2\] is nil, but each entry of rules should be a table/],
     ["  counters = { 'k' },", 3, /^counters\[1\] is not a table/],
-    ["  rules = {\n    { id = 'r', when = 'load',\n      actions = { a = { act = 'hide' } } },\n  },", 5, /^rules\[1\]\.actions should be a list of tables, .*not named fields\.$/],
+    ["  rules = {\n    { id = 'r', when = 'load',\n      actions = { a = { act = 'hide' } } },\n  },", 5, /^rules\[1\]\.actions should be a list of tables, .*not a table of named fields\.$/],
     ["  rules = {\n    { id = 'r', when = 'load', actions = {\n      { act = 'hide' },\n      'show',\n    } },\n  },", 6, /^rules\[1\]\.actions\[2\] is not a table/],
-    ["  elements = {\n    { id = 'a', kind = 'text',\n      states = { hot = { opts = {} } } },\n  },", 5, /^elements\[1\]\.states should be a list of tables, .*not named fields\.$/],
+    ["  elements = {\n    { id = 'a', kind = 'text',\n      states = { hot = { opts = {} } } },\n  },", 5, /^elements\[1\]\.states should be a list of tables, .*not a table of named fields\.$/],
     ["  elements = { { id = 'a', kind = 'text', states = { 5 } } },", 3, /^elements\[1\]\.states\[1\] is not a table/],
     ["  elements = {\n    { id = 'f', kind = 'feed',\n      feed = 'kills' },\n  },", 5, /^elements\[1\]\.feed should be a table, \{ line = \{ \.\.\. \} \}\.$/],
-    ["  elements = {\n    { id = 'f', kind = 'feed', feed = {\n      line = { text = 'x' } } },\n  },", 5, /^elements\[1\]\.feed\.line should be a list of tables, .*not named fields\.$/],
+    ["  elements = {\n    { id = 'f', kind = 'feed', feed = {\n      line = { text = 'x' } } },\n  },", 5, /^elements\[1\]\.feed\.line should be a list of tables, .*not a table of named fields\.$/],
     ["  elements = { { id = 'f', kind = 'feed', feed = { line = { { text = 'a' }, true } } } },", 3, /^elements\[1\]\.feed\.line\[2\] is not a table/],
-    ["  keys = { F1 = true },", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}, not named fields\.$/],
+    ["  keys = { F1 = true },", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}, not a table of named fields\.$/],
     ["  keys = 'F1',", 3, /^keys should be a list of key names, \{ 'F1', 'F2' \}\.$/],
     ["  keys = {\n    'F1',\n    2,\n  },", 5, /^keys\[2\] is not a key name, but each entry of keys should be one, like 'F1'\.$/],
-    ["  keys = { 'F1', nil },", 3, /^keys\[2\] is nil, but each entry of keys should be one/],
+    ["  keys = { 'F1', nil, 'F2' },", 3, /^keys\[2\] is nil, but each entry of keys should be one/],
+    // What the runtime looks each entry up by.
+    ["  elements = {\n    { id = 'a', kind = 'text' },\n    { kind = 'text' },\n  },", 5, /^elements\[2\] has no id, but each element needs one, like id = 'title'\.$/],
+    ["  elements = { {} },", 3, /^elements\[1\] has no id/],
+    ["  rules = {\n    { id = 'r', actions = {} },\n  },", 4, /^rules\[1\] has no when, but each rule needs one, like when = 'load'\.$/],
+    ["  rules = { {} },", 3, /^rules\[1\] has no when/],
+    ["  counters = {\n    { start = 60 },\n  },", 4, /^counters\[1\] has no id, but each counter needs one, like id = 'timer'\.$/],
+    ["  counters = { {} },", 3, /^counters\[1\] has no id/],
   ];
   for (const [body, line, said] of cases) {
     const r = read(body);
@@ -81,17 +88,19 @@ test("a hand-written design the editor and the runtime can't walk is a read prob
   assert.match(read("  keys = 1,\n  counters = 2,").message, /^counters/);
   assert.equal(read("  keys = { 'F1', 'F5' },").ok, true);
   assert.equal(read("  keys = {},").ok, true);
+  // The runtime looks an entry up by any id or moment but nil.
+  assert.equal(read("  counters = { { id = 0 } },\n  rules = { { when = '' } },").ok, true);
 });
 
 test("an empty table where a table is wanted reads as one, and writes back as {}", () => {
   const r = readDesign(`return {
   format = 1,
-  elements = { {}, { id = 'f', kind = 'feed', feed = {}, states = {} } },
+  elements = { { id = 'f', kind = 'feed', feed = {}, states = { {} } } },
   rules = { { id = 'r', when = 'load', actions = { {} } } },
   counters = {},
 }`);
   assert.equal(r.ok, true, r.message);
-  assert.deepEqual(r.design.elements, [{}, { id: "f", kind: "feed", feed: {}, states: [] }]);
+  assert.deepEqual(r.design.elements, [{ id: "f", kind: "feed", feed: {}, states: [{}] }]);
   assert.deepEqual(r.design.rules[0].actions, [{}]);
   assert.deepEqual(r.design.counters, []);
   const back = readDesign(writeDesign(r.design));
@@ -99,6 +108,41 @@ test("an empty table where a table is wanted reads as one, and writes back as {}
   assert.deepEqual(back.design, r.design);
   // A design with none of the lists, as a hand-written one may be, reads as it is.
   assert.deepEqual(readDesign("return { format = 1 }").design, { format: 1 });
+});
+
+test("what the runtime reads as none reads as none: false for a list or a feed, and nils at a list's end", () => {
+  const r = readDesign(`return {
+  format = 1,
+  elements = {
+    { id = 'a', kind = 'text', states = false },
+    { id = 'f', kind = 'feed', feed = false },
+    { id = 'g', kind = 'feed', feed = { max = 3, line = false } },
+    { id = 'h', kind = 'feed', feed = { line = { { text = 'x' }, nil } } },
+    nil,
+    nil,
+  },
+  rules = { { id = 'r', when = 'load', actions = false }, { id = 's', when = 'load', actions = { { act = 'hide', target = 'a' }, nil } } },
+  counters = false,
+  keys = { 'F1', nil },
+}`);
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual(r.design.elements, [
+    { id: "a", kind: "text" },
+    { id: "f", kind: "feed" },
+    { id: "g", kind: "feed", feed: { max: 3 } },
+    { id: "h", kind: "feed", feed: { line: [{ text: "x" }] } },
+  ]);
+  assert.deepEqual(r.design.rules, [{ id: "r", when: "load" }, { id: "s", when: "load", actions: [{ act: "hide", target: "a" }] }]);
+  assert.equal("counters" in r.design, false);
+  assert.deepEqual(r.design.keys, ["F1"]);
+  assert.deepEqual(readDesign("return { format = 1, elements = false, rules = false, keys = false }").design, { format: 1 });
+  // What it writes back means the same to the runtime, and reads back as it is.
+  const back = readDesign(writeDesign(r.design));
+  assert.equal(back.ok, true, back.message);
+  assert.deepEqual(back.design, r.design);
+  // false is none only where the runtime takes it so: an entry that's false isn't a table.
+  assert.match(readDesign("return { format = 1, rules = { false } }").message, /^rules\[1\] is not a table/);
+  assert.match(readDesign("return { format = 1, keys = { false } }").message, /^keys\[1\] is not a key name/);
 });
 
 test("a design the editor writes, with states, a feed's line and actions, reads back exactly", () => {

@@ -84,7 +84,7 @@ test("a hand-written design of named fields opens as it came: the editor gets a 
   assert.deepEqual(opened.design.elements, []);
   assert.deepEqual(opened.design.rules, []);
   assert.equal(opened.broken.line, 4);
-  assert.match(opened.broken.message, /^rules\[1\]\.actions should be a list of tables, .*not named fields\.$/);
+  assert.match(opened.broken.message, /^rules\[1\]\.actions should be a list of tables, .*not a table of named fields\.$/);
   assert.equal(opened.broken.text, text);
   assert.equal(brokenBytes(opened.broken), bytes, "saved as it came until it's edited");
 });
@@ -244,7 +244,7 @@ test("a hand-edited design.lua whose keys are named fields: the line is named, a
   const t = await openFiles(zip);
   const bad = writeDesign(d).split("\n").findIndex((l) => l.includes("keys = { 'F1' },")) + 1;
   assert.ok(bad > 0);
-  assert.equal(t.report.designProblem, `${DESIGN_PATH} line ${bad}: keys should be a list of key names, { 'F1', 'F2' }, not named fields.`);
+  assert.equal(t.report.designProblem, `${DESIGN_PATH} line ${bad}: keys should be a list of key names, { 'F1', 'F2' }, not a table of named fields.`);
   assert.deepEqual([t.session.broken.line, t.ed.design.elements], [bad, []]);
   assert.match(t.$("f-show").textContent, new RegExp(`design\\.lua line ${bad} can't be read: keys should be a list of key names`));
   assert.equal(t.$("f-show").labelled("The line it can't read").textContent, `${bad} |   keys = { F1 = true },`);

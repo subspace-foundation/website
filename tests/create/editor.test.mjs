@@ -700,3 +700,20 @@ test("the look's settings can't bring a newer runtime's token: a look text holds
   assert.equal(saved.elements[0].text.default, "{team} leads by {score}");
   assert.equal(runtimeNeeded(saved), "1.7.0");
 });
+
+test("a hand-written pivot or frame that isn't a list lays out as the runtime draws it", () => {
+  const screen = { width: 1280, height: 720 };
+  const box = (opts, kind = "rect") => layoutBoxes({ ...blank(), elements: [{ id: "b", kind, anchor: "top-left", x: 100, y: 100, w: 40, h: 20, opts }] }, screen)[0];
+  const mid = box({ scale: 2 });
+  assert.deepEqual([mid.x, mid.y, mid.w, mid.h], [80, 90, 80, 40], "scaled about the middle");
+  assert.deepEqual([box({ scale: 2, pivot: [0, 0] }).x, box({ scale: 2, pivot: [0, 0] }).y], [100, 100], "a pivot of its own");
+  for (const pivot of [5, "a", { x: 0 }, [0], ["a", "b"]]) {
+    const b = box({ scale: 2, pivot });
+    assert.deepEqual([b.x, b.y, b.w, b.h], [mid.x, mid.y, mid.w, mid.h], JSON.stringify(pivot));
+  }
+  // An image's frame: a list gives its size; anything else is the whole image.
+  const images = { "i.png": { width: 64, height: 48 } };
+  const img = (src) => layoutBoxes({ ...blank(), elements: [{ id: "i", kind: "image", asset: "i.png", anchor: "top-left", x: 0, y: 0, opts: src === undefined ? {} : { src } }] }, { ...screen, images })[0];
+  assert.deepEqual([img([0, 0, 16, 8]).w, img([0, 0, 16, 8]).h], [16, 8]);
+  for (const src of [undefined, "abcd", 5, { x: 0 }]) assert.deepEqual([img(src).w, img(src).h], [64, 48], String(JSON.stringify(src)));
+});

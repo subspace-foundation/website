@@ -220,6 +220,18 @@ export function lookReasons(el, issue) {
 
 /** Whether element `e` in group `parent` has a turn's own Life and Fade: a one-at-a-time group's
  *  child does, except a feed, whose lines have their own (feed.life and feed.fade). */
+/**
+ * The frame picker's choices for an image's frame (opts.src) among `frames` (each [x, y, w, h]):
+ * the whole image, each frame, and the frame as it is as Custom when it's none of them, with the
+ * one picked. A frame written by hand that isn't a list shows as written, as the pivot's custom does.
+ */
+export function frameChoices(frames, value) {
+  const n = frames.findIndex((fr) => same(fr, value));
+  const choices = [["", "The whole image"], ...frames.map((fr, i) => [String(i), `Frame ${i + 1}: ${fr.join(", ")}`])];
+  if (value && n < 0) choices.push(["custom", `Custom: ${Array.isArray(value) ? value.join(", ") : JSON.stringify(value)}`, true]);
+  return { choices, picked: value ? (n >= 0 ? String(n) : "custom") : "" };
+}
+
 export const hasTurnTiming = (e, parent) => !!parent?.one_at_a_time && e.kind !== "feed";
 const FILTERS = [["all", "All"], ["hud", "HUD"], ["world", "World"], ["under", "Under"]];
 
@@ -1489,7 +1501,6 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
     if (!asset) return el("span", { class: "muted c2-small", textContent: "Pick the image first." });
     const grid = slicers.get(asset.path) ?? { cols: 1, rows: 1 };
     const frames = sliceGrid(asset.width, asset.height, grid.cols, grid.rows);
-    const n = frames.findIndex((fr) => same(fr, value));
     const num = (label, key) => {
       const inp = el("input", { type: "number", class: "c2-in c2-num", min: "1", max: "64", step: "1", value: String(grid[key]),
         "aria-label": `Sheet: ${label}` });
@@ -1500,9 +1511,8 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
       });
       return inp;
     };
-    const choices = [["", "The whole image"], ...frames.map((fr, i) => [String(i), `Frame ${i + 1}: ${fr.join(", ")}`])];
-    if (value && n < 0) choices.push(["custom", `Custom: ${value.join(", ")}`, true]);
-    const s = select(id, choices, value ? (n >= 0 ? String(n) : "custom") : "", (v) => commit(e, f, v === "" ? undefined : frames[Number(v)]));
+    const { choices, picked } = frameChoices(frames, value);
+    const s = select(id, choices, picked, (v) => commit(e, f, v === "" ? undefined : frames[Number(v)]));
     return el("span", { class: "c2-ictl c2-wrap" }, el("span", { class: "muted", textContent: "Sheet" }), num("columns", "cols"),
       el("span", { class: "muted", textContent: "×" }), num("rows", "rows"), s);
   }

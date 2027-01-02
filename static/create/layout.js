@@ -102,7 +102,8 @@ export function layoutBoxes(design, { width, height, images = {} }) {
     } else {
       if (e.kind === "image" && (!w || !h)) {
         const img = images[e.asset];
-        const src = o.src;
+        // A frame is a list, { x, y, w, h }; anything else is the whole image, as the runtime takes it.
+        const src = Array.isArray(o.src) ? o.src : null;
         const iw = src ? src[2] : img?.width, ih = src ? src[3] : img?.height;
         if (!w) w = iw || 32;
         if (!h) h = ih || 32;
@@ -111,7 +112,9 @@ export function layoutBoxes(design, { width, height, images = {} }) {
       left = x - fx * w;
       top = y - fy * h;
       if (s !== 1) {
-        const [px, py] = o.pivot || [0.5, 0.5];
+        // A pivot is two numbers, { px, py }; anything else (written by hand) pivots on the middle.
+        const pivot = Array.isArray(o.pivot) && typeof o.pivot[0] === "number" && typeof o.pivot[1] === "number";
+        const [px, py] = pivot ? o.pivot : [0.5, 0.5];
         left += (w - w * s) * px;
         top += (h - h * s) * py;
         w *= s;
