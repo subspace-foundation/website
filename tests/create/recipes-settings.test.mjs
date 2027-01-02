@@ -496,10 +496,94 @@ test("opened with nothing picked it changes nothing, and with the look unreadabl
 test("reopened, a part the author shows by some other setting value says so plainly", async () => {
   const d = structuredClone(DESIGN);
   el(d, "timer").shown_if = { look: "mode", equals: false, default: true };
-  const t = panel([{ key: "mode", type: "bool", name: "Mode", default: true }], { design: d });
+  const t = panel([{ key: "mode", type: "bool", name: "Mode", default: true, player: true }], { design: d });
   await t.settle();
   assert.match(t.host.textContent, /they can already: it's shown by the setting mode/);
   assert.doesNotMatch(t.host.textContent, /mode is on/);
+});
+
+test("a setting the zone sets for everyone isn't one players can change: no “they can already”", async () => {
+  const d = structuredClone(DESIGN);
+  el(d, "timer").shown_if = { look: "show_timer", equals: true, default: true };
+  el(d, "timer-text").opts.color = { look: "timer_colour", default: "#FFD040" };
+  const zone = [{ key: "show_timer", type: "bool", name: "Show timer", default: true },
+    { key: "timer_colour", type: "color", name: "Timer colour", default: "#FFD040" }];
+  const t = panel(zone, { design: d });
+  await t.settle();
+  assert.doesNotMatch(t.host.textContent, /they can already/);
+  assert.match(t.host.textContent, /it's shown while the setting show_timer is on, which the zone sets for everyone/);
+  assert.match(t.host.textContent, /its words' colours are the setting timer_colour, which the zone sets for everyone/);
+  // A recipe run for everyone reads the same when reopened.
+  const one = panel();
+  await one.settle();
+  await one.tickBox("timer: Players can hide it");
+  await one.click("Next");
+  await one.click("Next");
+  await one.host.all().find((x) => x.tagName === "BUTTON" && x.textContent === "The zone, for everyone").click();
+  await one.settle();
+  await one.click("Back to the editor");
+  assert.equal(one.rows.now[0].player, undefined);
+  const two = panel([], one);
+  await two.settle();
+  assert.match(two.host.textContent, /it's shown while the setting show_timer is on, which the zone sets for everyone/);
+  assert.doesNotMatch(two.host.textContent, /they can already/);
+});
+
+test("Undo then Finish makes the bindings again", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  for (let i = 0; i < 3; i++) await t.click("Next");
+  t.ed.undo();
+  await t.settle();
+  assert.equal(el(t.ed.design, "timer").shown_if, undefined);
+  await t.click("Finish");
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true }, "made again");
+  assert.deepEqual(t.keys(), ["show_timer"]);
+  assert.match(t.host.textContent, /timer, drawn only while show_timer is on/);
+});
+
+test("unticking the last box leaves the design as it was, runtime too, and no empty undo step", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  assert.notEqual(t.ed.design.runtime, "1.0.0", "a binding moves the runtime");
+  assert.equal(t.ed.past.length, 1);
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, old, "runtime and all");
+  assert.equal(t.ed.past.length, 0, "no empty step left");
+  assert.equal(t.ed.future.length, 0);
+  assert.deepEqual(t.keys(), []);
+  // Ticked again, it's made again, as one step.
+  await t.tickBox("timer: Players can hide it");
+  assert.deepEqual(el(t.ed.design, "timer").shown_if, { look: "show_timer", equals: true, default: true });
+  assert.deepEqual(t.keys(), ["show_timer"]);
+  assert.equal(t.ed.past.length, 1);
+});
+
+test("with a problem in the answers, it says Back to the editor keeps the last build that worked", async () => {
+  const t = panel();
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.click("Next");
+  const input = t.host.labelled("Name of the setting: Shows or hides timer");
+  input.value = "";
+  await input.fire("input");
+  await t.settle();
+  assert.match(t.host.textContent, /Back to the editor now keeps the last build that worked, without these answers\./);
+  await t.click("Back to the editor");
+  assert.equal(t.rows.now[0].name, "Show timer", "the last good build's name");
+  // Nothing picked yet: nothing built, so nothing to keep, and no such note.
+  const none = panel();
+  await none.settle();
+  assert.doesNotMatch(none.host.textContent, /keeps the last build/);
+  // Settings that can't be read from the start: a problem, but nothing was built to keep.
+  const unread = panel([], { rows: { now: null } });
+  await unread.settle();
+  await unread.tickBox("timer: Players can hide it");
+  assert.match(unread.host.textContent, /manifest\.toml's settings can't be read/);
+  assert.doesNotMatch(unread.host.textContent, /keeps the last build/);
 });
 
 test("reopened, ticking and unticking takes back only this run's build, not the last run's", async () => {

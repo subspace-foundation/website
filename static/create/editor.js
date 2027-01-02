@@ -283,6 +283,19 @@ export class Editor {
     return true;
   }
 
+  /**
+   * Takes the last undo step back and forgets it, with no Redo: for a step that, all said and done,
+   * changed nothing the author asked for (its answers taken back), so no empty step is left.
+   */
+  dropStep() {
+    if (!this.past.length) return false;
+    this.restore(this.past.pop());
+    this.lastMerge = null;
+    this.keepSelection();
+    this.emit("design");
+    return true;
+  }
+
   redo() {
     if (!this.future.length) return false;
     this.past.push(this.snapshot());
