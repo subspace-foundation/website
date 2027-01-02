@@ -737,3 +737,116 @@ test("changing only how the mode is shown isn't a change since saved", async () 
   assert.equal(ed.modes()[0].data.wizard.experience, "some");
   assert.equal(hint(box), "Kept in this browser and your Armory.");
 });
+
+// ---- website#658: the notes left from PR 657's review ------------------------------------------
+const hold = (obj, op) => {
+  const waiting = [];
+  const real = obj[op];
+  obj[op] = (...a) => new Promise((resolve) => waiting.push(() => resolve(real(...a))));
+  return { release: () => waiting.shift()(), restore: () => { obj[op] = real; }, get count() { return waiting.length; } };
+};
+const ticks = async (n = 6) => { for (let i = 0; i < n; i++) await tick(); };
+
+test("a re-save refused after the item was deleted from the Armory leaves the mode linked and credited as it was", async () => {
+  const d = E.newData("rabbit", "expert");
+  const kept = { id: "k1", kind: "mode", name: "Bunny hop", made_by: "Ace", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Bunny hop", d, "Ace") };
+  const fail = { save: { ok: false, status: 429, error: { code: "rate_limited", message: "" } } };
+  const armory = armoryOf({ items: [kept], fail });
+  const { box, ed } = mount({ extra: { armory, openArmory: "k1" } });
+  await ed.ready;
+  armory.held.delete("k1");
+  await box.button("Save to my Armory").click();
+  await ticks();
+  assert.match(box.querySelector(".gm-msg").textContent, /^Bunny hop isn't saved to your Armory\./);
+  assert.equal(ed.modes()[0].armory, "k1", "still linked");
+  assert.equal(ed.modes()[0].maker, "Ace", "still credited to Ace");
+  assert.equal(box.button("Share to the Foundry"), null);
+  // the next try saves it anew, under your name
+  delete fail.save;
+  await box.button("Save to my Armory").click();
+  await ticks();
+  assert.equal(ed.modes()[0].armory, "a1");
+  assert.equal(ed.modes()[0].maker, undefined);
+  assert.match(box.querySelector(".gm-msg").textContent, /made by Nova now, not Ace\.$/);
+});
+
+test("the same Armory item picked twice while it is read is opened as one linked copy", async () => {
+  const d = E.newData("rabbit", "expert");
+  const item = { id: "k1", kind: "mode", name: "Bunny hop", made_by: "Nova", feature: { id: "classic.custom", version: "1.0.0" }, mode: A.toArmory("Bunny hop", d, "Nova") };
+  const armory = armoryOf({ items: [item] });
+  const { box, ed } = mount({ storage: store(null), extra: { armory } });
+  await ed.ready;
+  const reads = hold(armory, "load");
+  const pick = box.querySelector(".gm-pick");
+  pick.value = "armory:k1";
+  await pick.fire("change");
+  pick.value = "armory:k1";
+  await pick.fire("change");
+  assert.equal(reads.count, 2);
+  reads.release(); await ticks();
+  reads.release(); await ticks();
+  assert.equal(ed.modes().filter((m) => m.armory === "k1").length, 1);
+  assert.equal(ed.modes().length, 1);
+  assert.match(box.querySelector(".gm-msg").textContent, /^Opened Bunny hop from your Armory\.$/);
+});
+
+test("an editor closed and shown again: the old one's late Armory answer doesn't write over the modes the new one keeps", async () => {
+  const storage = store(null);
+  const armory = armoryOf();
+  const first = mount({ storage, extra: { armory } });
+  await first.ed.ready;
+  await makeCtf(first.box, "First");
+  const saves = hold(armory, "save");
+  const saving = first.box.button("Save to my Armory").click();
+  await tick();
+  // the pilot leaves and comes back: a new editor on the same browser
+  const again = mount({ storage, extra: { armory: armoryOf() } });
+  await again.ed.ready;
+  await again.box.button("Rename").click();
+  again.box.querySelector(".gm-name").value = "Renamed";
+  await again.box.querySelector(".gm-ask").button("Rename").click();
+  saves.release(); await saving; await ticks();
+  assert.deepEqual(E.readModes(storage).modes.map((m) => m.name), ["Renamed"], "the new editor's rename stays");
+});
+
+test("the move skips a mode deleted from this browser meanwhile", async () => {
+  const one = { id: "m1", name: "First", data: E.newData("ctf", "expert") };
+  const two = { id: "m2", name: "Second", data: E.newData("rabbit", "expert") };
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage: store([one, two]), extra: { armory } });
+  await ed.ready;
+  const saves = hold(armory, "save");
+  const moving = box.querySelector(".gm-move").button("Save to my Armory").click();
+  await tick();
+  const pick = box.querySelector(".gm-pick");
+  pick.value = "m2";
+  await pick.fire("change");
+  await box.button("Delete").click();
+  await box.querySelector(".gm-ask").button("Delete").click();
+  saves.restore(); // a later save answers at once
+  saves.release();
+  await moving; await ticks();
+  assert.equal(armory.calls.filter((c) => c[0] === "save").length, 1, "Second isn't saved");
+  assert.deepEqual(ed.modes().map((m) => m.name), ["First"]);
+  assert.equal(box.querySelector(".gm-msg").textContent, "Saved your game mode to your Armory. This browser keeps it too, as you work on it.");
+});
+
+test("a rename box being typed in stays when the Armory answers", async () => {
+  const one = { id: "m1", name: "First", data: E.newData("ctf", "expert") };
+  const armory = armoryOf();
+  const { box, ed } = mount({ storage: store([one]), extra: { armory } });
+  await ed.ready;
+  const saves = hold(armory, "save");
+  const moving = box.querySelector(".gm-move").button("Save to my Armory").click();
+  await tick();
+  await box.button("Rename").click();
+  const input = box.querySelector(".gm-name");
+  input.value = "Renamed";
+  saves.release();
+  await moving; await ticks();
+  assert.ok(box.querySelector(".gm-name") === input, "the box is still there");
+  assert.equal(input.value, "Renamed");
+  await box.querySelector(".gm-ask").button("Rename").click();
+  assert.equal(ed.modes()[0].name, "Renamed");
+  assert.equal(hint(box), "Kept in this browser. Changed since saved to your Armory.");
+});
