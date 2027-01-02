@@ -435,8 +435,9 @@ export function mount(doc = document, env = {}) {
   /** The words searched for (website#334), as typed, and the order. */
   let search = "";
   let sort = "new";
-  /** The Category shown before a Pilot menu pick switched to Everything, or null: Everyone goes
-      back to it. A Category picked since, or Everything picked itself, clears it. */
+  /** The Category and Kind shown before a Pilot menu pick switched to Everything ({ kindValue,
+      sheet }), or null: Everyone and Show everyone's go back to them. A Category picked since
+      clears it (website#665). */
   let from = null;
   let starts = [1];
   /** Counts showPage's reads: an answer is shown only if no later read began meanwhile. */
@@ -851,7 +852,8 @@ export function mount(doc = document, env = {}) {
       and the filters as they were, and says what went wrong, so trying again works. */
   async function showPage(to = page, change = null) {
     const view = change || shownView();
-    say(msg, "");
+    // a pilots list that couldn't be read stays said until it is read (website#665)
+    say(msg, pilotsLost ? pilotsWords(pilotsLost) : "");
     let items, next;
     const seq = ++reads;
     asked = change; // a page turn reads the view shown, and takes over from a change being read
@@ -861,7 +863,8 @@ export function mount(doc = document, env = {}) {
       if (kindPick) kindPick.value = kindValue;
       fillSheets(shownView());
       fillBy(shownView());
-      fillFind(shownView(), view.search !== search);
+      // the search shown, back in the box, unless other words were typed there meanwhile
+      fillFind(shownView(), view.search !== search && String(searchBox?.value ?? "").trim() === view.search);
       pick.value = feature;
       say(state, armoryMessage(r));
       return false;
@@ -935,14 +938,17 @@ export function mount(doc = document, env = {}) {
 
   pick.addEventListener("change", () => {
     showPage(1, { ...latestView(), feature: FEATURE_ID.test(pick.value) ? pick.value : "", starts: [1] });
+    retryPilots();
   });
   if (kindPick) kindPick.addEventListener("change", () => {
     const v = viewOf(kindPick.value);
     showPage(1, { ...latestView(), kind: v.kind, group: v.group, sheet: "", kindValue: kindPick.value, from: null, starts: [1] });
+    retryPilots();
   });
   if (sheetPick) sheetPick.addEventListener("change", () => {
     const base = latestView();
     showPage(1, { ...base, sheet: sheetOf(base, sheetPick.value), starts: [1] });
+    retryPilots();
   });
 
   /** The Kind menu for view `v`: each sheet of its group by name (every group's, in sections, for
@@ -989,16 +995,21 @@ export function mount(doc = document, env = {}) {
   }
   /** What a failed pilots read says. */
   const pilotsWords = (r) => `The Pilot menu couldn't be filled. ${armoryMessage(r)} It is tried again with your next search or pick.`;
-  /** Reads the pilots list again after a failed read (website#334). */
+  /** Reads the pilots list again after a failed read (website#334), with any filter change or page
+      turn. Only the page's first read can say the service has no pilots list (a 404): once that read
+      failed otherwise, the service has one, so a 404 now is a failed read like any other, and the
+      row keeps its search and order (website#665). Its words go once the list is read. */
   async function retryPilots() {
     if (!pilotsLost || pilotsReading) return;
     pilotsReading = true;
     const r = await client.pilots();
     pilotsReading = false;
     if (r.ok && r.data && Array.isArray(r.data.pilots)) {
+      const words = pilotsWords(pilotsLost);
       pilotsLost = null;
       fillPilots(r.data.pilots);
       fillFind(latestView());
+      if (msg.textContent === words) say(msg, "");
       return;
     }
     pilotsLost = r;
@@ -1034,15 +1045,22 @@ export function mount(doc = document, env = {}) {
     showPage(1, { ...latestView(), sort: sortOf(sortPick.value), starts: [1] });
     retryPilots();
   });
-  // A pilot picked shows all their work, as ?by= does: Everything. Everyone goes back to the Category
-  // the pick left, and stays on Everything picked itself, as Show everyone's does.
+  /** Everyone's work, from view `base`: the Category and Kind a Pilot menu pick left, or the ones
+      shown (so Everything picked itself stays). The menu's Everyone and Show everyone's both. */
+  function everyone(base) {
+    const back = base.from || { kindValue: base.kindValue, sheet: base.sheet };
+    const v = viewOf(back.kindValue);
+    return { ...base, by: "", kindValue: back.kindValue, kind: v.kind, group: v.group, sheet: sheetOf(v, back.sheet), from: null, starts: [1] };
+  }
+  // A pilot picked shows all their work, as ?by= does: Everything, remembering the Category and Kind
+  // it left for Everyone.
   pilotPick?.addEventListener("change", () => {
     const base = latestView();
     const name = pilotOf(pilotPick.value);
-    const kv = name ? ALL_VIEW : base.from || base.kindValue;
-    const was = name ? base.from || base.kindValue : null;
-    const v = viewOf(kv);
-    showPage(1, { ...base, by: name, kindValue: kv, kind: v.kind, group: v.group, sheet: kv === base.kindValue ? base.sheet : "", from: was, starts: [1] });
+    if (!name) { showPage(1, everyone(base)); retryPilots(); return; }
+    const was = base.from || { kindValue: base.kindValue, sheet: base.sheet };
+    const v = viewOf(ALL_VIEW);
+    showPage(1, { ...base, by: name, kindValue: ALL_VIEW, kind: v.kind, group: v.group, sheet: "", from: was, starts: [1] });
     retryPilots();
   });
 
@@ -1057,7 +1075,9 @@ export function mount(doc = document, env = {}) {
     // that fails rebuilds the line, so focus goes to its new button, to try again. Either only while
     // focus is still lost: a pilot who moved on during the read keeps their place (website#590).
     all.addEventListener("click", async () => {
-      await showPage(1, { ...latestView(), by: "", starts: [1] });
+      const reading = showPage(1, everyone(latestView()));
+      retryPilots();
+      await reading;
       if (!focusLost(all)) return;
       if (byLine.hidden) kindPick?.focus?.();
       else byLine.querySelector("button")?.focus?.();
@@ -1075,7 +1095,7 @@ export function mount(doc = document, env = {}) {
     if (want !== loc.pathname + (loc.search || "") + (loc.hash || "")) h.replaceState(null, "", want);
   }
   /** A page turn: ignored while the last one is still being read. */
-  const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; };
+  const turn = (to) => { if (turning && turning === reads) return; showPage(to); turning = reads; retryPilots(); };
   newer.addEventListener("click", () => { if (page > 1) turn(page - 1); });
   // In a group, Older needs to know where the next page starts (the shown page's read records it).
   older.addEventListener("click", () => { if (group && starts[page] == null) return; turn(page + 1); });
