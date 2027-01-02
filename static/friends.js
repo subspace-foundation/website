@@ -57,6 +57,14 @@ export function mount(doc = document, env = {}) {
   let namesKnown = false;
   let busy = false;
   let ticket = 0;
+  // A read that came back while a change ran was dropped (the change may have made it old). If the
+  // change then ends with no list of its own, the page reads again, so it never stays stale.
+  let missed = false;
+  const catchUp = (after = "") => {
+    if (!missed) return undefined;
+    missed = false;
+    return load({ after });
+  };
 
   const signedOut = () => {
     $("#fr-page").hidden = true;
@@ -211,7 +219,7 @@ export function mount(doc = document, env = {}) {
     }
     ticket += 1;
     done(r.data && r.data.message, "ok");
-    if (r.data && r.data.list) show(r.data.list);
+    if (r.data && r.data.list) { missed = false; show(r.data.list); }
     else await load({ after: $("#fr-msg").textContent });
   }
 
@@ -234,7 +242,7 @@ export function mount(doc = document, env = {}) {
         setBusy(false);
         say($("#fr-msg"), `Your pilot names could not be read, so nothing was sent. ${messageFor(me)}`);
         $("#fr-name").focus();
-        return;
+        return catchUp($("#fr-msg").textContent);
       }
       show(shown); // with two names the lines gain their "as" notes
     }
@@ -242,7 +250,7 @@ export function mount(doc = document, env = {}) {
       setBusy(false);
       say($("#fr-msg"), "Choose which of your names asks, then ask again.", "info");
       $("#fr-as").focus();
-      return;
+      return catchUp($("#fr-msg").textContent);
     }
     const body = { name };
     body.as = myNames.length > 1 ? $("#fr-as").value : myNames[0];
@@ -252,12 +260,12 @@ export function mount(doc = document, env = {}) {
     if (!r.ok) {
       say($("#fr-msg"), messageFor(r));
       $("#fr-name").focus();
-      return;
+      return catchUp($("#fr-msg").textContent);
     }
     ticket += 1;
     $("#fr-name").value = "";
     done(r.data && r.data.message, "ok");
-    if (r.data && r.data.list) show(r.data.list);
+    if (r.data && r.data.list) { missed = false; show(r.data.list); }
     else await load({ after: $("#fr-msg").textContent });
   });
 
@@ -291,11 +299,14 @@ export function mount(doc = document, env = {}) {
     return namesKnown;
   }
 
-  // The list, and the account's own names for "As". A read that an action overtook is dropped.
+  // The list, and the account's own names for "As". A read that a change's answer overtook is
+  // dropped; one that lands while a change runs is too, and read again if that change shows no list.
   async function load({ after = "" } = {}) {
     const mine = ++ticket;
+    missed = false;
     const [r, me] = await Promise.all([call("/api/me/friends"), call("/api/me")]);
-    if (mine !== ticket || busy) return;
+    if (mine !== ticket) return;
+    if (busy) { missed = true; return; }
     if (r.status === 401) return signedOut();
     if (!r.ok) {
       if ($("#fr-page").hidden) say($("#fr-state"), `Your friends could not be read. ${messageFor(r)}`);

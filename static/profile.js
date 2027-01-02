@@ -10,8 +10,11 @@
    Everything pilots wrote is set as text, never as markup; bios, messages and names have their
    text direction isolated (dir="auto", <bdi>), so right-to-left text can't reorder what is around it.
 
-   Dare's ratings and recent matches are left out (they are per zone); its Message and Add friend
-   buttons come with the inbox and friends pages (website#636, website#635). */
+   On someone else's page, signed in, the Message and Add friend buttons are Dare's: Message opens
+   the inbox's new-message form with the name in (/inbox/?to=<name>); Add friend reads
+   GET /api/me/friends and asks, or accepts, with POST /api/me/friends. Every ask says which of the
+   viewer's names asks (`as`): with two or more, the viewer picks it, and the service never does.
+   Dare's ratings and recent matches are left out (they are per zone). */
 
 import { api, messageFor, signInHref } from "./account.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
@@ -118,6 +121,10 @@ export function mount(doc = document, env = {}) {
   const tileset = standardTileset(fetchImpl); // for maps with no tileset of their own
   const queue = previewQueue(3); // tile files a few at a time, as the Foundry reads its previews
   let avatarWas = ""; // the avatar choice the edit form opened with
+  let friendRel = null; // which of the viewer's names are friends with, asked or were asked by this pilot; null: not read
+  let friendBusy = false;
+  let friendTicket = 0; // the latest friends read: an older answer, or one an ask overtook, is dropped
+  let friendPicked = false; // the viewer chose the name in "As" themselves
   const profilePath = () => `/api/profiles/${encodeURIComponent(profile.name)}`;
   const isMe = (name) => myNames.some((n) => n.toLowerCase() === String(name).toLowerCase());
 
@@ -161,7 +168,111 @@ export function mount(doc = document, env = {}) {
     $("#pp-edit-open").hidden = !p.mine || !$("#pp-edit").hidden;
     $("#pp-mod").hidden = !p.staff || p.mine;
     $("#pp-mod-hide").textContent = p.hidden ? "Show profile" : "Hide profile";
+    renderButtons();
     void drawAvatar();
+  }
+
+  // ---- Message and Add friend: someone else's page, signed in, not hidden ------------------------
+  const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  const toOthers = () => myNames.length > 0 && !isMe(profile.name) && !profile.hidden;
+
+  function renderButtons() {
+    const b = $("#pp-message");
+    b.hidden = !toOthers();
+    b.href = `/inbox/?to=${encodeURIComponent(profile.name)}`;
+    renderFriend();
+  }
+
+  /** The viewer's names in each part of the friends list that joins them to this pilot. */
+  function relOf(list) {
+    const of = (k) => (list && Array.isArray(list[k]) ? list[k] : [])
+      .filter((f) => f && typeof f.as === "string" && sameName(f.name, profile.name)).map((f) => f.as);
+    return { friends: of("friends"), outgoing: of("outgoing"), incoming: of("incoming") };
+  }
+
+  /** The name the button stands for: the viewer's one name, or the one picked in "As" ("": none yet). */
+  function friendAs() {
+    return myNames.length === 1 ? myNames[0] : $("#pp-friend-as").value;
+  }
+
+  /** Where `as` stands with this pilot: "friends", "asked" (waiting for them), "accept" (they asked), or "add". */
+  function friendState(as) {
+    const has = (k) => as !== "" && friendRel[k].some((n) => sameName(n, as));
+    return has("friends") ? "friends" : has("outgoing") ? "asked" : has("incoming") ? "accept" : "add";
+  }
+
+  function renderFriend() {
+    const b = $("#pp-friend");
+    const show = toOthers() && friendRel !== null;
+    b.hidden = !show;
+    $("#pp-friend-as-wrap").hidden = !show || myNames.length < 2;
+    if (!show) return;
+    const s = friendState(friendAs());
+    b.textContent = { friends: "Friends \u2713", asked: "Asked", accept: "Accept friend", add: "Add friend" }[s];
+    b.disabled = friendBusy || s === "friends" || s === "asked";
+  }
+
+  /** "As": "Choose a name" and the viewer's names. Until the viewer picks, it starts on the name
+      this pilot asked (they are answered as it), else one already a friend, else one that asked
+      them; with none of those, or two they asked, the viewer chooses. */
+  function takeFriends(list) {
+    friendRel = relOf(list);
+    const sel = $("#pp-friend-as");
+    if (myNames.length > 1 && !friendPicked) {
+      const one = (xs) => (xs.length === 1 ? xs[0] : "");
+      const start = friendRel.incoming.length ? one(friendRel.incoming) : friendRel.friends[0] || friendRel.outgoing[0] || "";
+      sel.value = myNames.find((n) => sameName(n, start)) || "";
+    }
+    renderFriend();
+  }
+
+  function friendsSignedOut() {
+    myNames = [];
+    renderButtons();
+    const note = $("#pp-friend-msg");
+    const a = el("a", "link", "Sign in");
+    a.href = signInHref(loc.href);
+    note.replaceChildren("You are signed out. ", a, " to go on.");
+    note.dataset.kind = "err";
+  }
+
+  async function loadFriends() {
+    if (!toOthers()) return;
+    const mine = ++friendTicket;
+    const r = await call("/api/me/friends");
+    // every ask ends by showing the list it answered with, or by reading it again
+    if (mine !== friendTicket || friendBusy) return;
+    if (r.status === 401) return friendsSignedOut();
+    // a first read that fails leaves the button hidden; a later one keeps what was known
+    if (!r.ok || !r.data) return;
+    takeFriends(r.data);
+  }
+
+  async function friendClick() {
+    if (friendBusy || friendRel === null) return;
+    const msg = $("#pp-friend-msg");
+    const as = friendAs();
+    if (!as) {
+      say(msg, "Choose which of your names asks, then ask again.", "info");
+      $("#pp-friend-as").focus();
+      return;
+    }
+    const accepting = friendState(as) === "accept";
+    friendBusy = true;
+    renderFriend();
+    say(msg, accepting ? `Accepting ${profile.name}\u2026` : `Asking ${profile.name}\u2026`, "info");
+    const r = await call("/api/me/friends", { method: "POST", body: { name: profile.name, as } });
+    friendBusy = false;
+    if (r.status === 401) return friendsSignedOut();
+    if (!r.ok) {
+      say(msg, messageFor(r));
+      renderFriend();
+      return loadFriends();
+    }
+    friendTicket += 1;
+    say(msg, (r.data && r.data.message) || "Done.", "ok");
+    if (r.data && r.data.list) takeFriends(r.data.list);
+    else await loadFriends();
   }
 
   // ---- arenas and Foundry work: public either way; shown as the pilot chose (to its owner too) ----
@@ -511,6 +622,10 @@ export function mount(doc = document, env = {}) {
   }
 
   function renderAs() {
+    const none = el("option", "", "Choose a name");
+    none.value = "";
+    $("#pp-friend-as").replaceChildren(none, ...myNames.map((n) => { const o = el("option", "", n); o.value = n; return o; }));
+    $("#pp-friend-as").value = "";
     const wrap = $("#pp-as-wrap");
     wrap.hidden = myNames.length < 2;
     if (wrap.hidden) return;
@@ -536,9 +651,9 @@ export function mount(doc = document, env = {}) {
     }
     say($("#pp-state"), "");
     $("#pp-page").hidden = false;
-    renderHead();
     renderAs();
-    await Promise.all([loadWall(false), loadContribs(false), loadArenas()]);
+    renderHead();
+    await Promise.all([loadWall(false), loadContribs(false), loadArenas(), loadFriends()]);
   }
 
   function missing(why) {
@@ -561,6 +676,8 @@ export function mount(doc = document, env = {}) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !$("#pp-wall-post").disabled) $("#pp-wall-form").requestSubmit?.();
   });
   $("#pp-wall-more").addEventListener("click", () => loadWall(true));
+  $("#pp-friend").addEventListener("click", friendClick);
+  $("#pp-friend-as").addEventListener("change", () => { friendPicked = true; say($("#pp-friend-msg"), ""); renderFriend(); });
   attachMentions(doc, $("#pp-wall-text"), { fetch: fetchImpl });
   win.addEventListener?.("hashchange", showLinkedPost);
   // a fault drawing the page is said on it; what is already drawn stays

@@ -1,7 +1,7 @@
 // Unit tests for the inbox page (static/inbox.js). Run: node --test tests/account/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mount, agoWords, stampWords, threadPath, noteHref, SAID } from "../../static/inbox.js";
+import { mount, stampWords, threadPath, noteHref, SAID } from "../../static/inbox.js";
 import { openInbox, routes, settle } from "./inbox-dom.mjs";
 
 const NOW = 1_800_000_600; // the tests' clock, in seconds
@@ -28,10 +28,6 @@ const texts = (list) => Array.from(list.children).map((li) => li.textContent);
 const keys = (f) => f.calls.map((c) => c.key);
 
 test("words and paths", () => {
-  assert.equal(agoWords(NOW - 10, NOW * 1000), "just now");
-  assert.equal(agoWords(NOW - 300, NOW * 1000), "5 min ago");
-  assert.equal(agoWords(NOW - 3 * 3600, NOW * 1000), "3 h ago");
-  assert.equal(agoWords(Date.UTC(2027, 0, 1) / 1000, Date.UTC(2027, 0, 5)), "1 Jan 2027");
   assert.equal(threadPath({ message: 31 }), "/api/me/messages?message=31");
   assert.equal(threadPath({ with: "Iron Kite", as: "Nova" }, 30), "/api/me/messages?with=Iron+Kite&as=Nova&before=30");
   assert.equal(noteHref(note()), "/pilot/?name=Lyra#post-12");
@@ -77,7 +73,11 @@ test("lists conversations and notes, with counts, and names as text", async () =
   assert.equal($("#ib-page").hidden, false);
   assert.equal($("#ib-msgcount").textContent, "1");
   assert.equal($("#ib-notecount").textContent, "1");
-  assert.deepEqual(texts($("#ib-convlist")), ["Rigel2 h agoSee you1"]);
+  // a conversation two hours old: its date and time of day, as its messages have them
+  const at = $("#ib-convlist").children[0].querySelector(".ib-time").textContent;
+  assert.equal(at, stampWords(NOW - 7200, NOW * 1000));
+  assert.doesNotMatch(at, /ago/);
+  assert.deepEqual(texts($("#ib-convlist")), [`Rigel${at}See you1`]);
   assert.deepEqual(texts($("#ib-notelist")), [
     "Vega mentioned you on Lyra's wallhi @Nova".replace("wallhi", "walljust nowhi"),
     "<b>x</b> replied in your thread on your walljust now<i>yo</i>",
@@ -101,7 +101,8 @@ test("with two names or more, notes and conversations say which name", async () 
     "GET /api/me/inbox": inbox({ notes: [note({ to: "Star" })], conversations: [conv({ as: "Star", linked: false, from_me: true, unread: 0 })] }) }));
   const { $ } = await openInbox(mount, f);
   assert.match(texts($("#ib-notelist"))[0], /· to Star/);
-  assert.deepEqual(texts($("#ib-convlist")), ["Rigel (takes no messages) as Star2 h agoYou: See you"]);
+  const at = stampWords(NOW - 7200, NOW * 1000);
+  assert.deepEqual(texts($("#ib-convlist")), [`Rigel (takes no messages) as Star${at}You: See you`]);
 });
 
 test("an empty inbox says how to start", async () => {
@@ -965,4 +966,234 @@ test("a failure said under its own conversation isn't said again after leaving a
   await settle();
   assert.equal($("#ib-msg").textContent, "");
   assert.equal($("#ib-text").value, "to Rigel", "its text kept");
+});
+
+// ---- website#650: the notes carried from #636's review ---------------------------------------------
+test("a send clears a failure said before it, so a later visit doesn't say it again", async () => {
+  let answer, vega, sends = 0;
+  let reads50 = 0;
+  const f = routes({ ...two(),
+    "POST /api/me/messages": () => (sends++ === 0
+      ? new Promise((r) => { answer = r; })
+      : [200, { message: 71, sent: msg({ id: 71, text: "again" }) }]),
+    "GET /api/me/messages?message=50": () => (reads50++ === 0
+      ? new Promise((r) => { vega = r; })
+      : thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] })),
+  });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  const opening = line(1).click(); // Vega's read is on its way
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "" } }]);
+  await going;
+  await settle();
+  vega([500, { error: { code: "internal", message: "" } }]); // and fails: Rigel stays
+  await opening;
+  await settle();
+  $("#ib-text").value = "again";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-msg").textContent, "", "the old failure is not said again");
+});
+
+test("a box cleared and typed again while a send went is left as the pilot typed it", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "hello";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await $("#ib-text").type_("");
+  await $("#ib-text").type_("hello again");
+  answer([200, { message: 70, sent: msg({ id: 70, text: "hello" }) }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-text").value, "hello again");
+});
+
+test("a failed send's text comes back in front of what replaced it", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "hello";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await $("#ib-text").type_("");
+  await $("#ib-text").type_("other words");
+  answer([429, { error: { code: "message_limit", message: "" } }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-text").value, "hello\nother words");
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
+});
+
+test("a failed send's text comes back to its conversation's draft, though the pilot changed it", async () => {
+  let answer;
+  const f = routes({ ...two(), "POST /api/me/messages": () => new Promise((r) => { answer = r; }) });
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  await line(0).click(); // back, and the box changed
+  await settle();
+  await $("#ib-text").type_("x");
+  await line(1).click();
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "" } }]);
+  await going;
+  await settle();
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "to Rigel\nx");
+});
+
+test("what was typed to a pilot who let the name go never passes to its next holder", async () => {
+  let stage = 0; // set by the test: opening a conversation reads the list too
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+  }));
+  const { $, doc, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "for the Rigel I knew";
+  await line(1).click(); // to Vega: the draft is kept for Rigel
+  await settle();
+  stage = 1;
+  await page.refresh(); // Rigel let the name go
+  line(0).focus();
+  stage = 2;
+  await page.refresh(); // and someone else took it, and wrote
+  assert.ok(doc.activeElement === line(1), "the focus stays on the old holder's conversation");
+  assert.equal(line(1).dataset.id, "31");
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "", "the new holder's conversation starts empty");
+});
+
+test("a note's line gives its date and time of day, as messages do", async () => {
+  const f = routes(base({ "GET /api/me/inbox": inbox({ notes: [note({ created_at: NOW - 7200 })] }) }));
+  const { $ } = await openInbox(mount, f);
+  const t = $("#ib-notelist").children[0].querySelector(".ib-time").textContent;
+  assert.equal(t, stampWords(NOW - 7200, NOW * 1000));
+  assert.doesNotMatch(t, /ago/);
+});
+
+test("a name let go and taken again in one read: the old draft goes, the new holder's stays", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "for the Rigel I knew";
+  await line(1).click();
+  await settle();
+  stage = 1;
+  await page.refresh();
+  await line(0).click(); // the new holder
+  await settle();
+  assert.equal($("#ib-text").value, "", "nothing of the old holder's");
+  $("#ib-text").value = "hello, new Rigel";
+  await line(2).click();
+  await settle();
+  await page.refresh(); // the same list again: the name was let go before, nothing more goes
+  await line(0).click();
+  await settle();
+  assert.equal($("#ib-text").value, "hello, new Rigel");
+});
+
+test("the focus on a new holder's conversation stays with it when a message comes", async () => {
+  let stage = 0;
+  const lists = [
+    [conv({ linked: false }), conv({ id: 80, at: NOW - 60 })],
+    [conv({ linked: false }), conv({ id: 81, at: NOW - 30 })],
+  ];
+  const f = routes(base({ "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }) }));
+  const { $, doc, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  line(1).focus();
+  stage = 1;
+  await page.refresh();
+  assert.ok(doc.activeElement === line(1), "the linked one, not the old holder's listed first");
+});
+
+test("a failure said to a pilot who let the name go is not said to its next holder", async () => {
+  let stage = 0, answer;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  answer([404, { error: { code: "no_such_pilot", message: "No pilot by that name." } }]);
+  await going;
+  await settle();
+  stage = 1;
+  await page.refresh();
+  await line(0).click(); // the new holder
+  await settle();
+  assert.equal($("#ib-msg").textContent, "");
+  assert.equal($("#ib-text").value, "");
+});
+
+test("of two conversations whose pilots both let the name go, the focused one keeps the focus", async () => {
+  let stage = 0;
+  const lists = [
+    [conv({ id: 40, linked: false }), conv({ id: 31, linked: false })],
+    [conv({ id: 60, with: "Vega" }), conv({ id: 40, linked: false }), conv({ id: 31, linked: false })],
+  ];
+  const f = routes(base({ "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }) }));
+  const { $, doc, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  line(1).focus();
+  stage = 1;
+  await page.refresh();
+  assert.ok(doc.activeElement === line(2), "the one with message 31, not the other let go");
 });

@@ -300,7 +300,23 @@ test("the pop-ups' live region is there before the first pop-up", async () => {
   assert.ok(host);
   assert.equal(host.getAttribute("aria-live"), "polite");
   assert.equal(host.getAttribute("role"), "status");
+  assert.equal(host.getAttribute("aria-atomic"), "false", "each pop-up announced alone");
   assert.equal(host.children.length, 0);
+});
+
+test("a pop-up let go before its time goes TOAST_MS (9 s) after it was let go", async () => {
+  assert.equal(TOAST_MS, 9000);
+  let n = 0;
+  const s = await start(at0(() => (n++ ? count({ messages: 1 }) : count())));
+  await s.k.check();
+  const [t] = s.toasts();
+  await t.fire("pointerenter");
+  await t.fire("pointerleave"); // a few seconds in
+  assert.deepEqual(s.timers.map((x) => x.ms), [TOAST_MS, TOAST_MS]);
+  s.timers[0].fn(); // the time it came with is over: it stays
+  assert.doesNotMatch(t.className, /gone/);
+  s.timers[1].fn();
+  assert.match(t.className, /gone/);
 });
 
 test("a pop-up stays while the pointer is on it or it has the focus", async () => {

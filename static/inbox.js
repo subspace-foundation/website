@@ -7,7 +7,8 @@
 // account's names ("as") when the account holds more than one, and every message sent from it
 // sends that name, so the service never has to guess. A pilot who has let their name go (or
 // whose profile the admins hid) stays in the list, unlinked, and takes no new messages. Everything
-// pilots wrote is set as text.
+// pilots wrote is set as text. What is typed in a conversation is kept while the pilot looks at
+// another, in the page's memory only: leaving or reloading the page drops it.
 
 import { api, messageFor, signInHref } from "./account.js";
 import { attachMentions, pilotHref } from "./mentions.js";
@@ -19,20 +20,9 @@ export const SAID = Object.freeze({
   wall: "wrote on your wall",
 });
 
-/** How long ago, in words, from Unix seconds: "just now", "5 min ago", "3 h ago", or the date. */
-export function agoWords(unix, now = Date.now()) {
-  const s = Math.max(0, now / 1000 - unix);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  const d = new Date(unix * 1000);
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
 const STAMP = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
-/** When a message was written: how long ago within the hour, else its date and time of day in
-    the pilot's own locale (with the year when it is not this year's). */
+/** When a message, conversation or note was written: how long ago within the hour, else its
+    date and time of day in the pilot's own locale (with the year when it is not this year's). */
 export function stampWords(unix, now = Date.now(), locale = undefined) {
   const s = Math.max(0, now / 1000 - unix);
   if (s < 60) return "just now";
@@ -90,8 +80,14 @@ export function mount(doc = document, env = {}) {
   const live = (text) => { const l = $("#ib-live"); l.textContent = l.textContent === text ? text + "\u00a0" : text; };
   const convKey = (c) => [c.as, c.with, c.linked].map(String).join("\u0000").toLowerCase();
   const sameConv = (a, b) => !!a && !!b && convKey(a) === convKey(b);
-  // the same pilot pair, whatever its `linked`: what keeps the focus on a redraw
-  const pairKey = (c) => [c.as, c.with].map(String).join("\u0000").toLowerCase();
+  // The two names: what drafts, failed sends and the focus are kept by. A name let go and taken
+  // again gives a second conversation of the same two names (the old one stays, unlinked): the
+  // old holder's draft and failure are dropped when the list first shows that the name was let
+  // go, so they never pass to the next holder; the focus tells the two apart by their newest
+  // message (an unlinked one takes no more, so its id stays).
+  const pairOf = (c) => [c.as, c.with].map(String).join("\u0000").toLowerCase();
+  // the pairs the list last showed as let go
+  let letGo = new Set();
 
   let myNames = [];
   let data = null;
@@ -103,8 +99,11 @@ export function mount(doc = document, env = {}) {
   let loadTicket = 0;
   let sending = false;
   // what is typed in each conversation, and the words of a send that failed there after the
-  // pilot had gone elsewhere, by pilot pair
+  // pilot had gone elsewhere, by the two names (pairOf)
   const drafts = new Map(), failed = new Map();
+  // the send on its way: its conversation, the box as it went, and whether the pilot has only
+  // added to it since (cleared or changed, what they typed is theirs and is left as it is)
+  let pending = null;
   // conversations being read whole: until they answer, the one shown may not stay
   let opening = 0;
   /** `value` less the start that was `sent` (what was typed after it stays). */
@@ -114,7 +113,7 @@ export function mount(doc = document, env = {}) {
   }
   /** Leaves the open conversation: what its box holds is kept for it. */
   function keepDraft() {
-    if (open) drafts.set(pairKey(open), $("#ib-text").value);
+    if (open) drafts.set(pairOf(open), $("#ib-text").value);
   }
   let reading = false;
 
@@ -172,7 +171,7 @@ export function mount(doc = document, env = {}) {
       to.append(bdi(n.to));
       head.append(to);
     }
-    const t = el("time", "ib-time", agoWords(n.created_at, now()));
+    const t = el("time", "ib-time", stampWords(n.created_at, now()));
     t.setAttribute("datetime", new Date(n.created_at * 1000).toISOString());
     const text = el("p", "ib-note-text", n.text);
     text.setAttribute("dir", "auto");
@@ -201,7 +200,8 @@ export function mount(doc = document, env = {}) {
     const isOpen = sameConv(open, c);
     const b = el("button", "ib-conv" + (c.unread ? " unread" : "") + (isOpen ? " current" : ""));
     b.type = "button";
-    b.dataset.key = pairKey(c);
+    b.dataset.key = pairOf(c);
+    b.dataset.linked = String(c.linked);
     b.dataset.id = String(c.id);
     if (isOpen) b.setAttribute("aria-current", "true");
     const top = el("span", "ib-conv-top");
@@ -214,7 +214,7 @@ export function mount(doc = document, env = {}) {
       as.append(bdi(c.as));
       top.append(as);
     }
-    top.append(el("time", "ib-time", agoWords(c.at, now())));
+    top.append(el("time", "ib-time", stampWords(c.at, now())));
     const last = el("span", "ib-conv-last", (c.from_me ? "You: " : "") + c.last);
     last.setAttribute("dir", "auto");
     b.append(top, last);
@@ -224,13 +224,20 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** Shows `data`. A conversation or note that had the focus has it again once redrawn, or,
-      when it is gone, the line now in its place (the tab when the list is empty). */
+  /** Shows `data`. A conversation or note that had the focus has it again once redrawn (a
+      conversation also once its pilot let the name go, not the next holder's), or, when it is
+      gone, the line now in its place (the tab when the list is empty). */
   function render() {
     const had = doc.activeElement;
     const inList = (id) => !!had && isIn(had, $(id));
     const convFocus = inList("#ib-convlist") ? had.dataset && had.dataset.key : null;
     const convId = convFocus ? had.dataset.id : null;
+    const convLinked = convFocus ? had.dataset.linked : null;
+    // a name the list shows let go for the first time: what was typed to its holder, and a
+    // failure said to them, go with it (they can't be sent, and must not reach a next holder)
+    const gone = new Set(data.conversations.filter((c) => !c.linked).map(pairOf));
+    for (const k of gone) if (!letGo.has(k)) { drafts.delete(k); failed.delete(k); }
+    letGo = gone;
     const noteFocus = inList("#ib-notelist") ? had.getAttribute && had.getAttribute("href") : null;
     const lines = (list, cls) => Array.from($(list).querySelectorAll(cls));
     const place = convFocus ? lines("#ib-convlist", ".ib-conv").indexOf(had)
@@ -244,6 +251,7 @@ export function mount(doc = document, env = {}) {
     if (!convFocus && !noteFocus) return;
     const now = convFocus ? lines("#ib-convlist", ".ib-conv") : lines("#ib-notelist", ".ib-note-link");
     const again = (convFocus && now.find((x) => x.dataset.key === convFocus && x.dataset.id === convId))
+      || (convFocus && now.find((x) => x.dataset.key === convFocus && x.dataset.linked === convLinked))
       || now.find((x) => (convFocus ? x.dataset.key === convFocus : x.getAttribute("href") === noteFocus))
       || now[Math.min(Math.max(place, 0), now.length - 1)]
       || $(convFocus ? "#ib-tab-messages" : "#ib-tab-notes");
@@ -332,7 +340,7 @@ export function mount(doc = document, env = {}) {
     } else {
       keepDraft();
       open = { with: t.with, as: t.as, linked: t.linked, oldest: null };
-      const k = pairKey(open);
+      const k = pairOf(open);
       $("#ib-text").value = drafts.get(k) || "";
       list.replaceChildren(...items);
       $("#ib-to").hidden = true;
@@ -372,26 +380,35 @@ export function mount(doc = document, env = {}) {
     if (!text) { say("Write something first."); $("#ib-text").focus(); return; }
     sending = true;
     $("#ib-send").disabled = true;
-    const to = open, k = pairKey(to);
+    const to = open, k = pairOf(to);
+    // a failure said earlier is old news once this one goes
+    failed.delete(k);
+    const went = { k, box: $("#ib-text").value, added: true };
+    pending = went;
     const r = await call("/api/me/messages", { method: "POST", body: { to: to.with, as: to.as, text } });
     sending = false;
+    pending = null;
     $("#ib-send").disabled = false;
     if (r.status === 401) return signedOut();
     const here = sameConv(open, to);
+    // what the conversation's box holds now: on the page, or kept while another is open
+    const box = () => (here ? $("#ib-text").value : drafts.get(k) || "");
+    const setBox = (v) => { if (here) $("#ib-text").value = v; else drafts.set(k, v); };
     if (!r.ok || !r.data || !r.data.sent) {
-      // under its own conversation, with its text kept there
+      // under its own conversation, with its text kept there: put back in front of what the
+      // pilot typed instead, if they cleared or changed it meanwhile
       const words = `Not sent to ${to.with}. ${messageFor(r)}`;
+      const now = box();
+      if (!now.trimStart().startsWith(text)) setBox(now.trim() ? `${text}\n${now}` : text);
       // another conversation may be on its way to replace this one: kept for this one too
       if (here && opening) failed.set(k, words);
       if (here) { say(words); $("#ib-msg").focus(); return; }
       failed.set(k, words);
-      if (!(drafts.get(k) || "").trim()) drafts.set(k, text);
       live(words);
       return;
     }
-    // what was typed while it went stays in the box
-    if (here) $("#ib-text").value = unsent($("#ib-text").value, text);
-    if (!here && drafts.has(k)) drafts.set(k, unsent(drafts.get(k), text));
+    // what was added while it went stays in the box; a box cleared or changed is left as it is
+    if (went.added) setBox(unsent(box(), text));
     if (here) say("");
     // shown only in its own conversation: the pilot may have opened another meanwhile
     if (here) {
@@ -484,6 +501,10 @@ export function mount(doc = document, env = {}) {
   attachMentions(doc, $("#ib-text"), { fetch: fetchImpl });
   attachMentions(doc, $("#ib-to-name"), { fetch: fetchImpl, at: false });
   $("#ib-compose").addEventListener("submit", send);
+  // while a send is on its way: has the pilot only added to what went?
+  $("#ib-text").addEventListener("input", () => {
+    if (pending && open && pairOf(open) === pending.k && !$("#ib-text").value.startsWith(pending.box)) pending.added = false;
+  });
   $("#ib-text").addEventListener("keydown", (e) => {
     // Enter in an open list of names picks one (the list's own listener, added first, marks the
     // event handled); Ctrl or Cmd+Enter closes the list and sends as typed

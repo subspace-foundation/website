@@ -641,3 +641,194 @@ test("tile files are read a few at a time, as the Foundry reads its previews", a
   assert.equal(reads, 7, "every tile's file is read");
   assert.equal(most, 3, "never more than three at once");
 });
+
+// ---- Message and Add friend (website#650) --------------------------------------------------------
+const flist = ({ friends = [], incoming = [], outgoing = [] } = {}) => ({
+  friends: friends.map(([name, as]) => ({ name, as, since: SINCE, online: null, zone: null, arena: null })),
+  incoming: incoming.map(([name, as]) => ({ name, as, since: SINCE })),
+  outgoing: outgoing.map(([name, as]) => ({ name, as, since: SINCE })),
+  max: { friends: 200, waiting: 25 },
+});
+const answer = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body });
+const posts = (f) => f.calls.filter((c) => c.key === "POST /api/me/friends").map((c) => c.body);
+const reads = (f) => f.calls.filter((c) => c.key === "GET /api/me/friends").length;
+
+/** Nova's page seen by `names`. `lists` answer GET /api/me/friends in turn (the last repeats; a
+    list, or [status, body]); `post` answers POST /api/me/friends from its body. */
+function fsite(names, lists, { post, p = profile() } = {}) {
+  let n = 0;
+  const base = site(p, { names });
+  const f = async (path, init = {}) => {
+    const key = `${init.method || "GET"} ${path}`;
+    if (key === "GET /api/me/friends") {
+      base.calls.push({ key, body: undefined });
+      const out = lists[Math.min(n++, lists.length - 1)];
+      return Array.isArray(out) ? answer(...out) : answer(200, out);
+    }
+    if (key === "POST /api/me/friends" && post) {
+      const body = JSON.parse(init.body);
+      base.calls.push({ key, body });
+      return answer(...post(body));
+    }
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  return f;
+}
+
+test("no Message or Add friend signed out, on your own page, or on a hidden profile; nothing read", async () => {
+  for (const [names, p] of [[[], profile()], [["Nova"], profile({ mine: true })], [["Vega", "nova"], profile()],
+    [["Vega"], profile({ hidden: true, staff: true })]]) {
+    const f = fsite(names, [flist()], { p });
+    const { $ } = await openPilot(mount, f, "?name=Nova");
+    assert.equal($("#pp-message").hidden, true, JSON.stringify(names));
+    assert.equal($("#pp-friend").hidden, true);
+    assert.equal($("#pp-friend-as-wrap").hidden, true);
+    assert.equal(reads(f), 0, "the friends list isn't read");
+  }
+});
+
+test("Message opens the inbox's new-message form with the pilot's name in", async () => {
+  const f = fsite(["Vega"], [flist()], { p: profile({ name: "Nova Prime" }) });
+  const { $ } = await openPilot(mount, f, "?name=Nova%20Prime");
+  assert.equal($("#pp-message").hidden, false);
+  assert.equal($("#pp-message").tagName, "A");
+  assert.equal($("#pp-message").href, "/inbox/?to=Nova%20Prime");
+});
+
+test("Add friend says where things stand, for one name", async () => {
+  const cases = [
+    [flist(), "Add friend", false],
+    [flist({ outgoing: [["Nova", "Vega"]] }), "Asked", true],
+    [flist({ friends: [["nova", "Vega"]] }), "Friends \u2713", true],
+    [flist({ incoming: [["Nova", "Vega"]] }), "Accept friend", false],
+    [flist({ friends: [["Lyra", "Vega"]], outgoing: [["Rigel", "Vega"]] }), "Add friend", false],
+  ];
+  for (const [list, words, disabled] of cases) {
+    const { $ } = await openPilot(mount, fsite(["Vega"], [list]), "?name=Nova");
+    assert.equal($("#pp-friend").hidden, false);
+    assert.equal($("#pp-friend").textContent, words);
+    assert.equal($("#pp-friend").disabled, disabled, words);
+    assert.equal($("#pp-friend-as-wrap").hidden, true, "one name: nothing to choose");
+  }
+});
+
+test("asking sends the one name as `as` and shows the service's answer and list", async () => {
+  const f = fsite(["Vega"], [flist()], {
+    post: (b) => [200, { message: "Asked Nova to be friends.", state: "asked", name: "Nova", as: b.as, list: flist({ outgoing: [["Nova", "Vega"]] }) }],
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [{ name: "Nova", as: "Vega" }]);
+  assert.equal($("#pp-friend-msg").textContent, "Asked Nova to be friends.");
+  assert.equal($("#pp-friend-msg").dataset.kind, "ok");
+  assert.equal($("#pp-friend").textContent, "Asked");
+  assert.equal($("#pp-friend").disabled, true);
+  assert.equal(reads(f), 1, "the answer's list is used, not read again");
+});
+
+test("accepting answers as the name they asked, and an answer with no list is read again", async () => {
+  const f = fsite(["Vega", "Star"], [flist({ incoming: [["Nova", "Star"]] }), flist({ friends: [["Nova", "Star"]] })], {
+    post: () => [200, { message: "You and Nova are friends now.", state: "friends" }],
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-friend-as-wrap").hidden, false);
+  assert.equal($("#pp-friend-as").value, "Star", "starts on the name they asked");
+  assert.equal($("#pp-friend").textContent, "Accept friend");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [{ name: "Nova", as: "Star" }]);
+  assert.equal($("#pp-friend").textContent, "Friends \u2713");
+  assert.equal(reads(f), 2);
+});
+
+test("with two names the viewer chooses which asks; the service never picks", async () => {
+  const f = fsite(["Vega", "Star"], [flist({ friends: [["Nova", "Vega"]] })], {
+    post: (b) => [200, { message: "Asked.", state: "asked", list: flist({ friends: [["Nova", "Vega"]], outgoing: [["Nova", b.as]] }) }],
+  });
+  const { $, doc } = await openPilot(mount, f, "?name=Nova");
+  const options = $("#pp-friend-as").children.map((o) => [o.value, o.textContent]);
+  assert.deepEqual(options, [["", "Choose a name"], ["Vega", "Vega"], ["Star", "Star"]]);
+  assert.equal($("#pp-friend-as").value, "Vega", "starts on the name already a friend");
+  assert.equal($("#pp-friend").textContent, "Friends \u2713");
+  $("#pp-friend-as").value = "";
+  await $("#pp-friend-as").fire("change");
+  assert.equal($("#pp-friend").textContent, "Add friend");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [], "nothing sent without a name");
+  assert.equal($("#pp-friend-msg").textContent, "Choose which of your names asks, then ask again.");
+  assert.equal(doc.activeElement, $("#pp-friend-as"));
+  $("#pp-friend-as").value = "Star";
+  await $("#pp-friend-as").fire("change");
+  assert.equal($("#pp-friend-msg").textContent, "", "choosing clears the prompt");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [{ name: "Nova", as: "Star" }]);
+  assert.equal($("#pp-friend").textContent, "Asked");
+  assert.equal($("#pp-friend-as").value, "Star", "the viewer's choice stays");
+});
+
+test("asked by two of the viewer's names: the viewer chooses which answers", async () => {
+  const f = fsite(["Vega", "Star"], [flist({ incoming: [["Nova", "Star"], ["Nova", "Vega"]] })]);
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-friend-as").value, "");
+  assert.equal($("#pp-friend").textContent, "Add friend");
+  $("#pp-friend-as").value = "Vega";
+  await $("#pp-friend-as").fire("change");
+  assert.equal($("#pp-friend").textContent, "Accept friend");
+});
+
+test("a refusal shows the service's words and reads the list again; signed out shows sign-in", async () => {
+  const limit = { error: { code: "request_limit", message: "You have 25 requests waiting for an answer." } };
+  const f = fsite(["Vega"], [flist(), flist()], { post: () => [409, limit] });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-friend").click();
+  await settle();
+  assert.equal($("#pp-friend-msg").textContent, "You have 25 requests waiting for an answer.");
+  assert.equal($("#pp-friend-msg").dataset.kind, "err");
+  assert.equal($("#pp-friend").disabled, false);
+  assert.equal(reads(f), 2);
+  // a read after it that fails keeps the button as it was
+  const h = fsite(["Vega"], [flist(), [500, { error: { code: "internal", message: "" } }]], { post: () => [409, limit] });
+  const kept = await openPilot(mount, h, "?name=Nova");
+  await kept.$("#pp-friend").click();
+  await settle();
+  assert.equal(kept.$("#pp-friend").hidden, false);
+  assert.equal(kept.$("#pp-friend").textContent, "Add friend");
+
+  const g = fsite(["Vega"], [flist()], { post: () => [401, { error: { code: "not_signed_in", message: "" } }] });
+  const out = await openPilot(mount, g, "?name=Nova");
+  await out.$("#pp-friend").click();
+  await settle();
+  assert.equal(out.$("#pp-friend").hidden, true);
+  assert.equal(out.$("#pp-message").hidden, true);
+  assert.equal(out.$("#pp-friend-msg").textContent, "You are signed out. Sign in to go on.");
+  assert.match(out.$("#pp-friend-msg").querySelector("a").href, /sign-in/);
+});
+
+test("a friends list that can't be read hides Add friend and keeps Message", async () => {
+  const f = fsite(["Vega"], [[500, { error: { code: "internal", message: "" } }]]);
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-friend").hidden, true);
+  assert.equal($("#pp-message").hidden, false);
+  const g = fsite(["Vega"], [[401, { error: { code: "not_signed_in", message: "" } }]]);
+  const out = await openPilot(mount, g, "?name=Nova");
+  assert.equal(out.$("#pp-message").hidden, true, "a session that ended: signed out");
+  assert.match(out.$("#pp-friend-msg").textContent, /signed out/);
+});
+
+test("hiding the profile takes the buttons away", async () => {
+  const base = fsite(["Vega"], [flist()], { p: profile({ staff: true }) });
+  const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
+    ? answer(200, profile({ hidden: true }))
+    : base(path, init));
+  g.calls = base.calls;
+  const { $ } = await openPilot(mount, g, "?name=Nova");
+  assert.equal($("#pp-friend").hidden, false);
+  await $("#pp-mod-hide").click();
+  await settle();
+  assert.equal($("#pp-friend").hidden, true);
+  assert.equal($("#pp-message").hidden, true);
+});

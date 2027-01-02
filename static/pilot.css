@@ -19,7 +19,11 @@
 .pp-since { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 .pp-head .pp-bio, .pp-head .pp-hidden, .pp-head .acts { grid-column: 1 / -1; margin: 0; }
 .pp-bio { font-size: 16px; line-height: 1.55; color: #c9d0dc; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pp-head .acts:has(> [hidden]:only-child) { display: none; }
+.pp-head .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+/* nothing to show in it: the owner's Edit profile and a visitor's Message and Add friend are all hidden */
+.pp-head .acts:not(:has(> :not([hidden]))) { display: none; }
+.pp-head .pp-friend-as { margin-right: 0; }
+.pp-head .pp-friend-msg { grid-column: 1 / -1; margin: 0; }
 .pp-side .set-sec { margin-top: 32px; padding-top: 28px; }
 .pp-side .set-sec .sec-head .h2 { font-size: 20px; }
 .pp-mod .acts { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
