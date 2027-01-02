@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { El, tick } from "../zones/dom.mjs";
 import { mount, itemOf, sharedWords, settingsWords, GRAPHIC_GROUPS, OTHER_GROUP, groupOfSheet, NAME_EFFECTS, NAME_FX_CLIP, NAME_FX_POSTER, NAME_FX_SECONDS, NAME_FX_MARGIN, clipFits, packWords, packHref, keepWords, viewOf, groupPage, SCAN_PAGES, PER_PAGE } from "../../static/foundry.js";
 import { SHEETS } from "../../static/sheet-preview.js";
+import * as ARMORY from "../../static/gamemode-armory.js";
+import * as EDITOR from "../../static/gamemode-editor.js";
 import { readFileSync } from "node:fs";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
@@ -1081,4 +1083,28 @@ test("a successful keep moves focus on only from where the keep left it (website
     const want = moveTo || li.link("Add to an arena");
     assert.equal(doc.activeElement, want, how);
   }
+});
+
+/* ---------------------------------------------------------------- game mode editor modes (website#576) */
+
+test("a game mode editor mode's card says what it sets in the editor's words; Keep copies it, to open in the editor", async () => {
+  const d = EDITOR.newData("ctf", "expert");
+  d.ships.tweaks["Warbird:MaximumSpeed"] = "4000";
+  const custom = { id: "classic.custom", version: "1.0.0" };
+  const item = ITEM("E1", "Dusk flags", custom);
+  assert.match(sharedWords(item, null), /^Made by Lyra · made in the game mode editor · shared /);
+  const w = settingsWords(ARMORY.toArmory("Dusk flags", d, "Lyra"), null);
+  assert.match(w.lead, /^Two teams of up to 8, kept even\. Capture the flag/);
+  assert.deepEqual(w.parts, [{ title: "Ships", lines: ["Warbird: 1 setting tuned"] }]);
+  assert.equal(w.placed, "");
+  const { card, fetch } = await open({ items: [item], modes: { E1: ARMORY.toArmory("Dusk flags", d, "Lyra") } });
+  assert.match(card("Dusk flags").textContent, /made in the game mode editor/);
+  await card("Dusk flags").button("See the settings").click();
+  await settle();
+  assert.match(card("Dusk flags").textContent, /Capture the flag: take the enemy flag to your base\..*Ships.*Warbird: 1 setting tuned/s);
+  assert.doesNotMatch(card("Dusk flags").textContent, /game\.objective|ships\.tweaks/, "never the kept keys");
+  await card("Dusk flags").button("Add to my game modes").click();
+  await settle();
+  assert.ok(fetch.calls.some((c) => c.method === "POST" && c.path === "/api/foundry/E1/keep"));
+  assert.equal(card("Dusk flags").link("Open in the game mode editor").href, "/my-arenas/#zone=zmine&add=classic.custom&mode=K-E1");
 });

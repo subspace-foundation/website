@@ -10,6 +10,7 @@
 
 import { api, dateWords } from "./account.js";
 import { armoryMessage, REPORT_REASONS } from "./armory-api.js";
+import { isEditorMode } from "./gamemode-armory.js";
 
 export const STAFF = "/api/admin/foundry";
 /** The longest takedown reason, in characters (the service's NOTE_MAX). */
@@ -185,7 +186,7 @@ export function mount(root, env = {}) {
     li.dataset.fid = item.fid;
     const top = el("div");
     top.append(el("h3", "fd-name", item.name || item.fid), el("p", "fd-meta",
-      [`Made by ${item.made_by}`, item.feature && item.feature.id ? `for ${item.feature.id} ${item.feature.version || ""}`.trim() : "", `owner account ${entry.owner_id}`].filter(Boolean).join(" · ")));
+      [`Made by ${item.made_by}`, isEditorMode(item) ? "made in the game mode editor" : item.feature && item.feature.id ? `for ${item.feature.id} ${item.feature.version || ""}`.trim() : "", `owner account ${entry.owner_id}`].filter(Boolean).join(" · ")));
     const n = el("p", "fd-badges");
     const badge = el("span", "fd-badge fd-badge-warn", reportCount(entry.reports.length));
     n.append(badge);

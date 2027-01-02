@@ -4,7 +4,8 @@
 // Run: node --test tests/zones/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tick } from "./dom.mjs";
+import { tick, El } from "./dom.mjs";
+import { openOwnerPart } from "../../static/zone-owner.js";
 import { ownerEditors } from "./editors.mjs";
 
 const settle = async (n = 40) => { for (let i = 0; i < n; i++) await tick(); };
@@ -62,4 +63,16 @@ test("without owner_settings_all (false, or an older zone that sends none): the 
     assert.equal(listed.querySelector(".os-add-go"), null, "no Add a setting");
     assert.match(listed.textContent, /The 1 setting this zone lets owners change/);
   }
+});
+
+test("website#576: an Armory link to a game mode editor mode, on an arena with no wizard, says the editor isn't offered, not a bundle's words", () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const box = new El("div", doc);
+  const sec = new El("section", doc);
+  sec.dataset.part = "features";
+  sec.append(new El("h4", doc));
+  box.append(sec);
+  assert.equal(openOwnerPart(box, { edit: "features", add: "classic.custom", mode: "Ed1" }),
+    "Your game mode from the game mode editor can't be opened here now: this arena's Game mode tab doesn't offer the editor.");
+  assert.match(openOwnerPart(box, { edit: "features", add: "foundation.duel", mode: "Ab0" }), /^Your saved mode can't be added here now: the zone may not list its bundle/);
 });

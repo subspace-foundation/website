@@ -14,6 +14,8 @@ import {
   summaryLine, modeSummary, modeValue, modeText, modeToSave, fillFrom,
 } from "../../static/mode-wizard.js";
 import { modeProblem } from "../../static/armory-api.js";
+import * as ARMORY from "../../static/gamemode-armory.js";
+import * as EDITOR from "../../static/gamemode-editor.js";
 import { parseRoute, routeHash } from "../../static/zones.js";
 import { ownerFields, settingNumber, paceOf, stageStepOf, checkpointCount, lateStages, placedValues } from "../../static/zone-owner-features.js";
 import { mapOf, fromB64 } from "../../static/map-place.js";
@@ -183,6 +185,11 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
       const all = foundry.filter((f) => f.kind === q.get("kind")), n = Number(q.get("page") || 1);
       res = [200, { items: all.slice((n - 1) * 2, n * 2), page: n, next: all.length > n * 2 ? n + 1 : null, per_page: 2 }];
     }
+    else if (path.startsWith("/api/me/armory/") && init.method === "PUT") {
+      const id = decodeURIComponent(path.slice("/api/me/armory/".length));
+      if (saved[id]) { saved[id] = body; fetch.replaced.push([id, body]); }
+      res = saved[id] ? [200, { id, kind: "mode", name: body.name, made_by: body.made_by, feature: body.feature }] : [404, { error: { code: "no_such_item", message: "" } }];
+    }
     else if (path.startsWith("/api/me/armory/") && init.method === "GET") {
       const id = decodeURIComponent(path.slice("/api/me/armory/".length));
       res = saved[id] ? [200, { id, kind: "mode", name: saved[id].name, made_by: saved[id].made_by, feature: saved[id].feature, mode: saved[id] }] : [404, { error: { code: "no_such_item", message: "" } }];
@@ -194,6 +201,7 @@ function fakeSite({ catalogue = MODES, map = mapB64(), installed = [], mapSha = 
   fetch.calls = calls;
   fetch.saved = [];
   fetch.shared = [];
+  fetch.replaced = [];
   fetch.setMap = (m) => { map = m; }; // the owner changed it, as in the map editor
   // a setting changed elsewhere (All settings, a co-mod, another tab)
   fetch.ownSettings = () => own;
@@ -1643,4 +1651,36 @@ test("website#577: the editor checks the arena's own map for what the objective 
   } finally {
     delete globalThis.localStorage;
   }
+});
+
+test("website#576: an Armory link to a game mode editor mode opens the editor with it, and Save to my Armory saves it in place", async () => {
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, v) };
+  try {
+    const turf = EDITOR.newData("turf", "expert");
+    const fetch = fakeSite({ account: ["Nova"], settings: [owned("Team:DesiredTeams", { type: "int", min: 1, max: 8 }, "1")], saved: { Ed1: ARMORY.toArmory("Turf night", turf, "Nova") } });
+    const { part } = await openSaved(fetch, "Ed1", "classic.custom");
+    await settle();
+    assert.equal(part.all().find((e) => e.className === "mw"), undefined, "the editor took the wizard's place");
+    const pick = part.querySelector(".gm-pick");
+    assert.ok(pick, "the game mode editor is open");
+    assert.equal(pick.children.find((o) => o.value === pick.value).textContent, "Turf night");
+    assert.match(words(part), /Kept in this browser and your Armory\./);
+    assert.equal(fetch.calls.filter((c) => c.key === "GET /api/me/armory/Ed1").length, 1);
+    await press(part, "Save to my Armory");
+    await settle();
+    assert.equal(fetch.replaced.length, 1);
+    assert.equal(fetch.replaced[0][0], "Ed1");
+    assert.deepEqual(fetch.replaced[0][1].feature, { id: "classic.custom", version: "1.0.0" });
+    assert.equal(fetch.replaced[0][1].settings["game.objective"], "turf");
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test("website#576: an editor mode's link where the arena offers no editor says so", async () => {
+  const fetch = fakeSite({ account: ["Nova"], ownerWrites: ["map"], saved: { Ed1: ARMORY.toArmory("Turf night", EDITOR.newData("turf", "expert"), "Nova") } });
+  const { part } = await openSaved(fetch, "Ed1", "classic.custom");
+  assert.match(words(part), /Turf night was made in the game mode editor, which duel-pit doesn't offer: the zone doesn't let owners write the settings it sets\./);
+  assert.equal(part.querySelector(".gm-pick"), null);
 });
