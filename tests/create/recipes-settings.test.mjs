@@ -550,3 +550,19 @@ test("the Made list follows the design: a reused setting goes with its binding, 
   assert.ok(what.includes("timer, drawn only while show_timer is on"), "the same binding, in another order");
   assert.ok(what.some((w) => /^feed-who, feed-also: their colour from feed_colour \(since changed by hand: feed-also\)$/.test(w)), what.join(" | "));
 });
+
+test("a colour entry with a text changed by hand and another deleted says both", async () => {
+  const d = structuredClone(DESIGN);
+  d.elements.push({ id: "feed-more", kind: "text", layer: "hud", parent: "feed", x: 0, y: 36, text: "more", opts: { color: "#60E070" } });
+  const t = panel([], { design: d });
+  await t.settle();
+  await t.tickBox("feed: They can change the colours of its words (2 colours, a setting each)");
+  t.ed.change((x) => {
+    x.elements.find((e) => e.id === "feed-also").opts.color = "#000000";
+    x.elements = x.elements.filter((e) => e.id !== "feed-more");
+  });
+  await t.settle();
+  await t.click("Back to the editor");
+  const what = t.log.done.made.map((m) => m.what);
+  assert.ok(what.includes("feed-who, feed-also, feed-more: their colour from feed_colour (since changed by hand: feed-also; since deleted: feed-more)"), what.join(" | "));
+});

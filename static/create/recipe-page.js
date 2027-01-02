@@ -1354,17 +1354,15 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       if (m.key && !rowKeys.has(m.key)) continue;
       if (m.bound && !m.bound.some((p) => patchHolds(d, p))) continue;
       const changed = m.bound && !m.key ? [...new Set(m.bound.filter((p) => !patchHolds(d, p) && has.elements.has(p.id)).map((p) => p.id))] : [];
-      if (changed.length) { out.push({ ...m, what: `${m.what} (since changed by hand: ${changed.join(", ")})` }); continue; }
       if (m.file) {
         const bytes = fileBytes(m.file);
         if (!bytes || !anyBuild(m.file, bytes)) continue;
       }
-      if (m.ids) {
-        const lost = m.ids.filter(([k, id]) => !has[k].has(id)).map(([, id]) => id);
-        if (lost.length === m.ids.length) continue;
-        if (lost.length) { out.push({ ...m, what: `${m.what} (since deleted: ${lost.join(", ")})` }); continue; }
-      }
-      out.push(m);
+      const lost = m.ids ? m.ids.filter(([k, id]) => !has[k].has(id)).map(([, id]) => id) : [];
+      if (m.ids && lost.length === m.ids.length) continue;
+      // Both notes where both apply: texts set back by hand, and parts deleted since.
+      const notes = [changed.length ? `since changed by hand: ${changed.join(", ")}` : null, lost.length ? `since deleted: ${lost.join(", ")}` : null].filter(Boolean);
+      out.push(notes.length ? { ...m, what: `${m.what} (${notes.join("; ")})` } : m);
     }
     return out;
   }
