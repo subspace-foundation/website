@@ -40,6 +40,7 @@ import { slotsFor, picksToKeep, pickLines } from "./gamemode-graphics.js";
 import { graphicsForm } from "./mode-graphics.js";
 import { fromRegions } from "./map/labels.js";
 import { spotProblems, spotsFit } from "./map/spot-check.js";
+import { modePicture } from "./mode-pictures.js";
 
 /* ------------------------------------------------------------ pure parts */
 
@@ -51,22 +52,12 @@ export const EXPERIENCES = [
 ];
 
 /** The pictures the site has for game modes, by feature id; any other feature gets the plain one. */
-const PICTURES = {
-  "foundation.ctf": "ctf",
-  "foundation.duel": "duel",
-  "foundation.hold-base": "hold-base",
-  "foundation.escort": "escort",
-  "classic.soccer": "soccer",
-  "classic.flags": "flags",
-};
 
 /** The mode step's last card, when the page offers the game mode editor (ctx.makeOwn). */
 export const OWN = Object.freeze({ name: "Make your own", line: "Your own rules: what pilots try to do, the teams, scoring, time and ships." });
 
-/** The picture of a mode: a path under /static/modes/. */
-export function modePicture(id) {
-  return `/static/modes/${PICTURES[id] || "mode"}.svg`;
-}
+/** The picture of a mode: a path under /static/modes/ (mode-pictures.js, website#640). */
+export { modePicture };
 
 /** A step's question, by the module's group name; another group is asked by its own name. */
 const QUESTIONS = {

@@ -38,7 +38,7 @@ import { modePicture, modeSteps, modeSummary, fillFrom } from "./mode-wizard.js"
 import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
 import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
-import { kindOf, SHEETS } from "./sheet-preview.js";
+import { kindOf, SHEETS, hasCard } from "./sheet-preview.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
 
 export const FOUNDRY_PATH = "/foundry/";
@@ -94,10 +94,9 @@ export function packWords(pack) {
     Every copy goes to the Armory; game modes, maps and tilesets have their own part of it. */
 export const KEEP_WORDS = Object.freeze({ mode: "Add to my game modes", map: "Add to my maps", tileset: "Add to my tilesets" });
 export const keepWords = (kind) => KEEP_WORDS[kind] || "Add to my Armory";
-/** Whether the Foundry has a card for shared item `x`: a game mode, or a kind of file it shows
-    (kindOf). Everything (website#641) lists every kind the service keeps, map objects and level
-    files too, which the Foundry has no card for: those are left out rather than drawn as game modes. */
-export const hasCard = (x) => !x.kind || x.kind === "mode" || !!kindOf(x.kind);
+/** Whether the Foundry has a card for shared item `x` (sheet-preview.js): Everything (website#641)
+    leaves out the kinds it has none for, rather than drawing them as game modes. */
+export { hasCard };
 
 /** The pack's page on this site. */
 export const packHref = (id) => `/packs/${encodeURIComponent(id)}/`;
@@ -848,7 +847,10 @@ export function mount(doc = document, env = {}) {
     empty.hidden = items.length > 0;
     const many = sheet ? sheetLabel(sheet) : group ? group.many : "";
     const who = by && kind !== NAME_FX_VIEW ? ` by ${by}` : "";
-    empty.textContent = many ? (next ? `No ${many.toLowerCase()} on this page: Older reads on.` : `No ${many.toLowerCase()} shared${who} yet.`)
+    // A page can be empty with more after it: a group's page, or one of Everything made only of kinds
+    // the Foundry has no card for (hasCard). It says so, not that nothing is shared.
+    empty.textContent = next ? (many ? `No ${many.toLowerCase()} on this page: Older reads on.` : "Nothing to show on this page: Older reads on.")
+      : many ? `No ${many.toLowerCase()} shared${who} yet.`
       : k ? `No ${k.many.toLowerCase()} shared${who} yet.` : kind === "mode" && feature ? `Nothing shared${who} for this game yet.` : `Nothing shared${who} here yet.`;
     newer.hidden = page <= 1;
     older.hidden = !next;
@@ -861,6 +863,8 @@ export function mount(doc = document, env = {}) {
     if (!fid) return;
     const r = await client.get(fid);
     if (!r.ok || !r.data) { say(msg, armoryMessage(r)); return; }
+    // a kind the Foundry has no card for (a map object, a level file) is said, not drawn as a game mode
+    if (!hasCard(r.data)) { say(msg, `${r.data.name || "This item"} is a kind of file the Foundry has no card for yet.`, "info"); return; }
     const li = card(r.data);
     if (staff) staff.itemTools(li, r.data);
     oneList.replaceChildren(li);
@@ -910,9 +914,12 @@ export function mount(doc = document, env = {}) {
     byLine.hidden = !v.by || v.kind === NAME_FX_VIEW;
     if (byLine.hidden) { byLine.replaceChildren(); return; }
     const all = button("Show everyone's", "btn btn-text btn-sm");
-    // the button goes with the line: focus moves to the Category menu, not to the page's body
+    // The button goes with the line: focus moves to the Category menu, not to the page's body. A read
+    // that fails rebuilds the line, so focus goes to its new button, to try again.
     all.addEventListener("click", async () => {
-      if ((await showPage(1, { ...latestView(), by: "", starts: [1] })) && byLine.hidden) kindPick?.focus?.();
+      await showPage(1, { ...latestView(), by: "", starts: [1] });
+      if (byLine.hidden) kindPick?.focus?.();
+      else byLine.querySelector("button")?.focus?.();
     });
     const words = el("span");
     words.append("Only what ", pilotLink(v.by), " shared.");

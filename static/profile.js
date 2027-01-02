@@ -15,6 +15,8 @@
 
 import { api, messageFor, signInHref } from "./account.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
+import { mapPicture, readImage, standardTileset, hasCard } from "./sheet-preview.js";
+import { modePicture } from "./mode-pictures.js";
 import { mentionText, attachMentions, pilotHref } from "./mentions.js";
 import { zoneWords } from "./arena-directory.js";
 
@@ -68,6 +70,16 @@ export function kindWords(item) {
   return { map: "Map", tileset: "Tileset", banner: "Banner" }[k] || "";
 }
 
+/** How a Foundry contribution's tile gets its picture (website#640): "sprite" (a graphic's first
+    frame), "map", "tileset" or "banner" (drawn from the file as the Foundry's preview reads it),
+    "mode" (the game mode's picture), or null (a kind with no picture: the tile keeps its name). */
+export function drawerOf(item) {
+  const k = item && item.kind;
+  if (k === "graphic") return item.sheet ? "sprite" : null;
+  if (k === "map" || k === "tileset" || k === "banner") return k;
+  return k === "mode" ? "mode" : null;
+}
+
 /** The sentence for a failed read or write. */
 export function failWords(r) {
   if (r && r.error && r.error.code === "no_such_pilot") return "No pilot by that name.";
@@ -102,6 +114,8 @@ export function mount(doc = document, env = {}) {
   let wallShown = 0;
   let contribPage = 1;
   let contribTicket = 0; // the latest contributions read: an older answer is dropped
+  let contribCards = 0; // how many listed so far are kinds the Foundry has a card for
+  const tileset = standardTileset(fetchImpl); // for maps with no tileset of their own
   let avatarWas = ""; // the avatar choice the edit form opened with
   const profilePath = () => `/api/profiles/${encodeURIComponent(profile.name)}`;
   const isMe = (name) => myNames.some((n) => n.toLowerCase() === String(name).toLowerCase());
@@ -182,7 +196,7 @@ export function mount(doc = document, env = {}) {
     const p = profile;
     if (!p.show.contribs && !p.mine) { $("#pp-contribs").hidden = true; return; }
     const mine = ++contribTicket;
-    if (!more) { contribPage = 1; $("#pp-contrib-list").replaceChildren(); }
+    if (!more) { contribPage = 1; contribCards = 0; $("#pp-contrib-list").replaceChildren(); }
     const moreTiles = $("#pp-contrib-more");
     moreTiles.disabled = true;
     const r = await call(`/api/foundry?made_by=${encodeURIComponent(p.name)}&page=${contribPage}`);
@@ -197,27 +211,66 @@ export function mount(doc = document, env = {}) {
       const li = el("li", "pp-tile");
       const a = el("a", "pp-tile-link");
       a.href = `${FOUNDRY_PAGE}#item=${encodeURIComponent(it.fid)}`;
-      const icon = iconCanvas(doc, 60, it.name || kindWords(it) || "Foundry item");
+      const how = drawerOf(it);
+      const label = it.name || kindWords(it) || "Foundry item";
+      let icon;
+      if (how === "mode") {
+        // a game mode's picture, as the Foundry's and the mode wizard's cards have it
+        icon = el("img", "pp-tile-pic");
+        icon.setAttribute("src", modePicture(it.feature && it.feature.id ? it.feature.id : ""));
+        icon.setAttribute("alt", "");
+        icon.setAttribute("width", "60");
+        icon.setAttribute("height", "60");
+      } else icon = iconCanvas(doc, 60, label);
       a.append(icon, el("bdi", "pp-tile-name", it.name || ""), el("span", "pp-tile-kind", kindWords(it)));
       li.append(a);
       list.append(li);
-      if (it.kind === "graphic" && it.sheet) void drawFile(icon, a, it);
+      if (hasCard(it)) contribCards++;
+      if (how && how !== "mode") void drawFile(icon, a, it, how);
     }
     contribPage = r.data.next || 0;
     $("#pp-contrib-more").hidden = !contribPage;
     $("#pp-contrib-none").hidden = list.children.length > 0;
     // all of it on the Foundry, as Dare's profile has it (website#641); the listing gives no
-    // count, so none is shown rather than one guessed from pages
+    // count, so none is shown rather than one guessed from pages. Offered once something listed is
+    // a kind the Foundry shows: map objects and level files alone would open an empty page.
     const all = $("#pp-contrib-all");
     all.href = foundryBy(p.name);
-    all.hidden = list.children.length === 0;
+    all.hidden = contribCards === 0;
   }
 
-  async function drawFile(icon, card, it) {
+  /** Draws a contribution's picture into its tile's `icon` from its file (website#640): a graphic's
+      first frame (sprites.js), or a map, tileset or banner as the Foundry's preview reads them
+      (sheet-preview.js), scaled to the tile. A file that can't be read leaves the tile as it is. */
+  async function drawFile(icon, card, it, how) {
     try {
       const r = await fetchImpl(`/api/foundry/${encodeURIComponent(it.fid)}/file`, { method: "GET", credentials: "same-origin" });
-      if (r.ok) await iconFrom(doc, icon, new Uint8Array(await r.arrayBuffer()), it.sheet, { target: card, still });
+      if (!r.ok) return;
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (how === "sprite") { await iconFrom(doc, icon, bytes, it.sheet, { target: card, still }); return; }
+      const pic = how === "map" ? mapPicture(bytes, await tileset()) : await readImage(bytes, env.decodePng);
+      if (pic) paint(icon, pic, how !== "banner");
     } catch { /* the card keeps its name */ }
+  }
+
+  /** Paints picture `pic` ({ width, height, rgba }) into `canvas`, whole and centred; `smooth` off
+      keeps a small picture's pixels square as it grows (a 12×8 banner). */
+  function paint(canvas, pic, smooth) {
+    const g = canvas.getContext && canvas.getContext("2d");
+    const src = doc.createElement("canvas");
+    const sg = src.getContext && src.getContext("2d");
+    if (!g || !sg || !sg.createImageData || !pic.width || !pic.height) return;
+    src.width = pic.width;
+    src.height = pic.height;
+    const data = sg.createImageData(pic.width, pic.height);
+    data.data.set(pic.rgba);
+    sg.putImageData(data, 0, 0);
+    const k = Math.min(canvas.width / pic.width, canvas.height / pic.height);
+    const w = Math.max(1, Math.round(pic.width * k));
+    const h = Math.max(1, Math.round(pic.height * k));
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.imageSmoothingEnabled = smooth;
+    g.drawImage(src, 0, 0, pic.width, pic.height, Math.floor((canvas.width - w) / 2), Math.floor((canvas.height - h) / 2), w, h);
   }
 
   // ---- the owner's editing ---------------------------------------------------------------------------
