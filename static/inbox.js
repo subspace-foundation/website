@@ -159,7 +159,7 @@ export function mount(doc = document, env = {}) {
     // was (it may be the same holder's, further back than the page read). One that takes no
     // messages has an empty box and opens with no draft.
     if (!open || (!open.kept && !$("#ib-text").value)) return;
-    drafts.set(pairOf(open), { text: $("#ib-text").value, ...mark(), from: open });
+    drafts.set(pairOf(open), { text: $("#ib-text").value, ...mark(), line: open.line });
   }
   /** Where a draft or failure is written: `upto` the newest message shown, and `after` the newest
       conversation the list knew (with nothing shown, a holder who writes after it and lets the
@@ -401,6 +401,9 @@ export function mount(doc = document, env = {}) {
       // and never takes them.
       const ours = (e) => !!e && t.linked && !late && (e.upto === 0 ? !goneSince(k, e.after + 1) : ids.includes(e.upto));
       open.kept = ours(drafts.get(k));
+      // the same holder's conversation, through every reopen: one that opens with its draft
+      // carries on its token (what a send that ends elsewhere writes its draft by)
+      open.line = open.kept ? drafts.get(k).line : {};
       $("#ib-text").value = open.kept ? drafts.get(k).text : "";
       list.replaceChildren(...items);
       $("#ib-to").hidden = true;
@@ -459,11 +462,11 @@ export function mount(doc = document, env = {}) {
     const box = () => (here ? $("#ib-text").value : textOf(drafts, k));
     const where = { upto: went.upto, after: went.after };
     // kept for its own conversation: never over a draft written in another of the two names
-    // (a next holder's, opened meanwhile); the draft kept on leaving it (news may have come
-    // in meanwhile, so its `upto` is later) is its own
+    // (a next holder's, opened meanwhile); one kept on leaving it, even after reopening it (news
+    // may have come in meanwhile, so its `upto` is later), is its own
     const setBox = (v) => {
       if (here) $("#ib-text").value = v;
-      else if (!drafts.has(k) || drafts.get(k).upto === went.upto || drafts.get(k).from === to) drafts.set(k, { text: v, ...where, from: to });
+      else if (!drafts.has(k) || drafts.get(k).upto === went.upto || drafts.get(k).line === to.line) drafts.set(k, { text: v, ...where, line: to.line });
     };
     if (!r.ok || !r.data || !r.data.sent) {
       // under its own conversation, with its text kept there: put back in front of what the
