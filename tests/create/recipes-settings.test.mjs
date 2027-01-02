@@ -588,6 +588,19 @@ test("on an old design with no counters or rules, ticking then unticking leaves 
   assert.equal(t.ed.future.length, 0);
 });
 
+test("an author's own empty list survives tick and untick, beside a list that was never there", async () => {
+  const old = { ...structuredClone(DESIGN), runtime: "1.0.0", counters: [] };
+  delete old.rules;
+  const t = panel([], { design: old });
+  await t.settle();
+  await t.tickBox("timer: Players can hide it");
+  await t.untick("timer: Players can hide it");
+  assert.deepEqual(t.ed.design, old, "counters: [] kept, no rules key added");
+  assert.ok(Array.isArray(t.ed.design.counters) && !t.ed.design.counters.length);
+  assert.ok(!("rules" in t.ed.design));
+  assert.equal(t.ed.past.length, 0);
+});
+
 test("an edit of the author's between tick and untick keeps its step, the bump with it, and Undo takes each back", async () => {
   const old = { ...structuredClone(DESIGN), runtime: "1.0.0" };
   const t = panel([], { design: old });

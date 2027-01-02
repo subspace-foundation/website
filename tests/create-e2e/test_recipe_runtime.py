@@ -102,6 +102,26 @@ class RecipeRuntime(unittest.TestCase):
         self.assertIn('text(127, 205, "", {align = "center"})', text)
         self.assertEqual(self.plays(text), [])
 
+    def clocks(self, text):
+        """Each change of the timer's text: [(seconds, text)]."""
+        return [(float(t), c) for t, c in re.findall(r"\[\s*([\d.]+)s\] prints: clock (\S+) ", text)]
+
+    def test_the_games_clock_counts_as_the_game_mode_gives_it(self):
+        text = self.run_pack("game", "--duration", "4")
+        self.assertIn("prints: hud_panel timer 54x26 tc 0 8 range 54-216 26-104", text)
+        seen = self.clocks(text)
+        # Down from 3.5 s (rounded up, so 0:04 first), then up from 59.5 s (rounded down) at 2 s:
+        # 60 s at 2.5 s, and 61 s at 3.5 s (60.5 s at 3 s is still 1:00).
+        self.assertEqual([c for _, c in seen], ["0:04", "0:03", "0:02", "0:59", "1:00", "1:01"], text)
+        for (at, _), want in zip(seen[1:], [0.5, 1.5, 2.0, 2.5, 3.5]):
+            self.assertTrue(want <= at < want + 0.15, (seen, want))  # at the next draw
+        self.assertEqual(self.plays(text), [])
+
+    def test_the_games_clock_on_a_client_that_cant_read_it_holds_its_place(self):
+        text = self.run_pack("game-none", "--duration", "1")
+        self.assertEqual([c for _, c in self.clocks(text)], ["-:--"], text)
+        self.assertEqual(self.plays(text), [])
+
     def banners(self, text):
         """The banner as it changed: [(seconds, [(text, alpha)])], each text once (an outline draws copies)."""
         out = []

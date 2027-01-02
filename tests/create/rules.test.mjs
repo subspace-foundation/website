@@ -29,13 +29,14 @@ test("every built-in moment is one the runtime fires", () => {
 });
 
 test("the catalogue's tokens are ones the runtime fills", () => {
-  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars", "chain", "event"]);
+  const heads = new Set(["me", "streak", "arena", "scores", "counter", "vars", "chain", "event", "game"]);
   for (const h of heads) assert.ok(runtime.includes(`head == '${h}'`), `the runtime fills {${h}}`);
   for (const c of CATALOGUE.filter((x) => x.token)) {
     const head = c.token.slice(1).split(/[.:}]/)[0];
     assert.ok(heads.has(head), c.token);
     assert.ok(c.where.length > 10, `${c.token} says where it's shown`);
   }
+  assert.ok(CATALOGUE.some((c) => c.token === "{game.clock:clock}" && /-:--/.test(c.where) && /1\.12\.0/.test(c.where)), "the game's clock, its fallback and its runtime");
 });
 
 test("rule titles say what the rule waits for", () => {

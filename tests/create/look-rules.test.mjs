@@ -36,7 +36,7 @@ test("the runtime tests a rule's look as it tests an element's shown_if", () => 
 });
 
 test("a rule that tests the look needs 1.10.0 and moves the design to the page's runtime", () => {
-  assert.equal(RUNTIME_VERSION, "1.11.1");
+  assert.equal(RUNTIME_VERSION, "1.12.0");
   const ed = new Editor(blank());
   ed.addRule(soundRule());
   assert.equal(ed.design.runtime, "1.1.0", "a sound needs nothing newer");

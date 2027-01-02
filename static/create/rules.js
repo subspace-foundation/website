@@ -132,6 +132,7 @@ export const CATALOGUE = [
   { group: "You", token: "{me.name}", where: "Your name, as the game shows it." },
   { group: "Arena", token: "{arena}", where: "The arena's name." },
   { group: "Arena", token: "{scores.timer:clock}", where: "The arena's timer, when the client's scoreboard shows one." },
+  { group: "Arena", token: "{game.clock:clock}", where: "The clock of the game mode the zone runs (a round's time left, or the time played), or -:-- while there's none; {game.clock} for whole seconds. Needs runtime 1.12.0." },
   { group: "Arena", token: "{scores.teams.0}", where: "A team's score (team 0 here), when the scoreboard shows it." },
   { group: "The kill", token: "{event.killer.name}", where: "The killer's name, as the kill line shows it. In an element a kill rule shows (a kill, my kill, my streak, my death), or a line of a feed." },
   { group: "The kill", token: "{event.killed.name}", where: "The killed player's name, as the kill line shows it." },

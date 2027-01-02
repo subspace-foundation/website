@@ -1,4 +1,4 @@
--- Foundation pack designer runtime 1.11.1. MIT licence (see the Foundation website's LICENSE).
+-- Foundation pack designer runtime 1.12.0. MIT licence (see the Foundation website's LICENSE).
 --
 -- Draws a design made in the Foundation pack creator: the plain table in
 -- scripts/designer/design.lua. A pack's own scripts/main.lua connects it:
@@ -135,8 +135,15 @@
 -- 1.11.1: entering an arena ends my kill chains, as it resets my streak: the first `kill.mine`
 -- there counts 1 however soon it comes after my last kill in the arena I left. Other chains,
 -- such as my deaths in a row, go on across the change.
+--
+-- 1.12.0: a text can show the game mode's clock, which the client reads from the zone's game HUD
+-- messages (oss.game_clock, lua-client-api 0.24.0): {game.clock:clock} draws it as m:ss, and
+-- {game.clock} (or {game.clock:int}) as whole seconds. A clock counting down is drawn rounded up,
+-- so 0:01 shows until it is out; one counting up, rounded down. With no clock (a client without
+-- oss.game_clock, no game mode running one, or none heard from for a while) {game.clock:clock}
+-- draws -:-- and {game.clock} nothing.
 
-local M = { version = '1.11.1' }
+local M = { version = '1.12.0' }
 
 local ANCHORS = {
   ['top-left'] = { 0, 0 }, top = { 0.5, 0 }, ['top-right'] = { 1, 0 },
@@ -327,6 +334,17 @@ function M.load(name)
 
   -- Tokens -------------------------------------------------------------------------------
 
+  -- The game mode's clock in whole seconds, rounded the way it counts (1.12.0), or nil.
+  local function gameClock()
+    local g = oss.game_clock and oss.game_clock()
+    local s = type(g) == 'table' and g.seconds
+    -- Not a number, or not a finite one: no clock. A huge one is held where %d can still print it.
+    if type(s) ~= 'number' or s ~= s or s == math.huge or s == -math.huge then return nil end
+    s = math.min(math.max(0, s), 2147483647)
+    if g.up then return math.floor(s) end
+    return math.ceil(s)
+  end
+
   local function lookup(path, vars, streak)
     local head, rest = string.match(path, '^([%a_]+)%.?(.*)$')
     if head == 'me' then
@@ -347,6 +365,8 @@ function M.load(name)
       return titles[n] or (n >= 6 and (titles[6] or 'GODLIKE')) or ''
     elseif head == 'arena' then
       return oss.arena_name and oss.arena_name() or ''
+    elseif head == 'game' then
+      if rest == 'clock' then return gameClock() end
     elseif head == 'event' then
       -- The kill that showed the element, as it was then (1.9.0).
       local ev = vars and vars._event
@@ -396,7 +416,11 @@ function M.load(name)
         if t ~= nil then return t end
       end
       local v = lookup(path, vars, streak)
-      if v == nil then return '' end
+      if v == nil then
+        -- No game clock: a clock's place held (1.12.0).
+        if path == 'game.clock' and fmt == 'clock' then return '-:--' end
+        return ''
+      end
       if fmt == 'clock' then return clock(tonumber(v)) end
       if fmt == 'int' and tonumber(v) then return string.format('%d', math.floor(tonumber(v) + 0.5)) end
       return num(v)

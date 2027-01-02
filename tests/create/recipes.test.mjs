@@ -105,6 +105,7 @@ test("the digit fonts are grid fonts with 0-9 and a colon, light grey for the te
 test("the timer's steps skip the moments when it shows the arena's timer", () => {
   assert.deepEqual(stepsFor(HUD_TIMER, answers()).map((s) => s.id), ["count", "moments", "look", "place", "sounds", "try"]);
   assert.deepEqual(stepsFor(HUD_TIMER, answers({ count: "arena" })).map((s) => s.id), ["count", "look", "place", "sounds", "try"]);
+  assert.deepEqual(stepsFor(HUD_TIMER, answers({ count: "game" })).map((s) => s.id), ["count", "look", "place", "sounds", "try"], "the game's clock too");
 });
 
 test("the timer starts discreet: a small box in the top left, counting down two minutes from the start", () => {
@@ -121,6 +122,9 @@ test("what the timer's answers can't make, by step", () => {
   assert.deepEqual(p({ count: "up", seconds: 0, warn: false }), {}, "up for ever");
   assert.match(p({ count: "up", seconds: 0 }).look, /time to stop at/);
   assert.deepEqual(p({ count: "arena", seconds: -1, start: { kind: "key", key: "nope" } }), {}, "the arena's timer has no time or moments");
+  assert.deepEqual(p({ count: "game", seconds: -1, start: { kind: "key", key: "nope" }, warnAt: 0 }), {}, "nor has the game's clock, or last seconds");
+  assert.match(p({ count: "clock" }).count, /Pick what the timer counts/);
+  assert.match(p({ count: undefined }).count, /Pick what the timer counts/);
   assert.match(p({ stop: { kind: "chat.arena", text: "  " } }).moments, /arena message for stop/);
   assert.match(p({ start: { kind: "key", key: "Q" } }).moments, /key for start/);
   assert.match(p({ start: { kind: "key", key: "F9" }, reset: { kind: "key", key: "F9" } }).moments, /key of its own/);
@@ -141,6 +145,7 @@ test("what the timer's answers can't make, by step", () => {
   assert.deepEqual(Object.keys(p({ warn: false, sounds: unpicked })), ["sounds"], "the start and end sounds still count");
   assert.deepEqual(p({ count: "up", seconds: 0, warn: false, sounds: { tick: unpicked.tick, end: unpicked.end } }), {});
   assert.deepEqual(p({ count: "arena", sounds: unpicked }), {});
+  assert.deepEqual(p({ count: "game", sounds: unpicked }), {});
   // Each control's moment is one the When tab offers.
   const ids = new Set(MOMENTS.map((m) => m.id));
   for (const list of Object.values(TIMER_MOMENTS)) for (const m of list) if (m.id !== "none") assert.ok(ids.has(m.id), m.id);
@@ -152,6 +157,7 @@ test("the sounds a timer plays, as its Sounds step shows them", () => {
   assert.deepEqual(timerSoundRoles(answers({ count: "up", seconds: 0 })), ["start"], "no end, so no last seconds either");
   assert.deepEqual(timerSoundRoles(answers({ count: "up", seconds: 30 })), ["start", "tick", "end"]);
   assert.deepEqual(timerSoundRoles(answers({ count: "arena" })), []);
+  assert.deepEqual(timerSoundRoles(answers({ count: "game" })), []);
 });
 
 test("the files a recipe makes keep clear of the pack's own, but take back the recipe's", async () => {
@@ -271,6 +277,15 @@ test("the moments, sounds and warnings each control and step asks for", async ()
   assert.equal(byId(arena, "timer-text").states, undefined);
   assert.deepEqual([arena.counters, arena.rules], [[], []]);
   assert.ok(!arena.files.some((f) => f.path.startsWith("sounds/")));
+  // The game's clock: its token, no counter, rules, warning or sounds, and the runtime that reads it.
+  const game = await build(answers({ count: "game", warn: true, sounds: { start: { kind: "tone", tone: "ding" }, end: { kind: "tone", tone: "alarm" } } }));
+  assert.equal(byId(game, "timer-text").text, "{game.clock:clock}");
+  assert.equal(byId(game, "timer-text").states, undefined);
+  assert.deepEqual([game.counters, game.rules], [[], []]);
+  assert.ok(!game.files.some((f) => f.path.startsWith("sounds/")));
+  assert.equal(byId(game, "timer").panel.w, byId(arena, "timer").panel.w, "as wide as the arena's timer");
+  assert.equal(runtimeNeeded(applyRecipe(BLANK_DESIGN, game)), "1.12.0");
+  assert.notEqual(runtimeNeeded(applyRecipe(BLANK_DESIGN, arena)), "1.12.0");
 });
 
 test("shapes, sizes and number styles size the box to the longest time it shows", async () => {

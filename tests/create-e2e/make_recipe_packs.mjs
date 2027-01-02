@@ -302,6 +302,20 @@ const PACKS = {
   },
   // The arena's timer: no counter and no rules, only the {scores.timer} token.
   arena: { answers: answers({ count: "arena", style: "client", anchor: "right" }) },
+  // The game's clock: no counter and no rules, only the {game.clock} token. oss-pack runs no game
+  // mode, so the pack's own Lua gives oss.game_clock(): 3.5 s left, counting down, for 2 s; then
+  // 59.5 s played, counting up.
+  game: {
+    answers: answers({ count: "game", style: "client", anchor: "top" }),
+    clock: `oss.game_clock = function()
+  local t = design.now()
+  if t < 2 then return { seconds = 3.5 - t, up = false, running = true } end
+  return { seconds = 59.5 + (t - 2), up = true, running = true }
+end
+`,
+  },
+  // The game's clock on a client that can't read it: -:--.
+  "game-none": { answers: answers({ count: "game", style: "client", anchor: "top" }), clock: "oss.game_clock = nil\n" },
   // The banner from a streak of 3, a rising tone with each and sparks at my ship; the end of a
   // streak shows STREAK OVER with a falling tone. Kills at 0.5, 1, 1.5 and 2 s; my death at 3 s;
   // a kill at 4 s (a streak of 1: no banner), then nothing past the banner's 2 s and its fade.
@@ -443,7 +457,7 @@ end
 ` : "";
   const stub = p.aura ? auraStub(p.aura) : p.events ? eventStub(p.events) : p.kills ? feedStub(packId, p.kills) : p.scores ? scoreStub(packId, p.scores)
     : p.plan ? bannerStub(packId, p.plan) : panelStub(packId, p.grow ?? 1);
-  const main = `${lookLua}${MAIN_LUA_STUB}\n${stub}`;
+  const main = `${lookLua}${MAIN_LUA_STUB}\n${stub}${p.clock ?? ""}`;
   const files = designerFiles(design, runtime, main);
   files.push({ path: "scripts/main.lua", data: enc.encode(main) });
   files.push(...parts.files);

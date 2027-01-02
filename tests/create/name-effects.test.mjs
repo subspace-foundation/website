@@ -218,7 +218,7 @@ test("design.lua keeps the effects; a design with one needs runtime 1.11.0 and m
   assert.ok(back.ok, back.message);
   assert.deepEqual(back.design.name_effects, d.name_effects);
   assert.equal(runtimeNeeded(d), "1.11.0");
-  assert.equal(RUNTIME_VERSION, "1.11.1");
+  assert.equal(RUNTIME_VERSION, "1.12.0");
   assert.notEqual(runtimeNeeded({ ...BLANK_DESIGN, name_effects: [] }), "1.11.0", "an empty list draws nothing");
   const ed = new Editor({ ...structuredClone(BLANK_DESIGN), runtime: "1.2.0" });
   ed.change((x) => { x.name_effects = [fx()]; });

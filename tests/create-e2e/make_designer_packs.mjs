@@ -1470,6 +1470,59 @@ ${LABELS_LUA}
 `,
 };
 
+// The game mode's clock (runtime 1.12.0): oss-pack runs no game mode, so the pack's own Lua gives
+// oss.game_clock(), the next value of GAME_CLOCKS every 0.25 s of ticks (from the first tick at 0),
+// and each frame's texts print as `game "1:06" "66" "66" "left 1:06!"` when they change.
+const GAME_TEXTS = ["{game.clock:clock}", "{game.clock}", "{game.clock:int}", "left {game.clock:clock}!"];
+const GAME_CLOCKS = [
+  "nil",                                           // none yet
+  "{ seconds = 65.2, up = false, running = true }", // down: rounded up
+  "{ seconds = 65.8, up = true, running = true }",  // up: rounded down
+  "{ seconds = 0.4, up = false, running = false }", // stopped, down: 0:01 until it is out
+  "{ seconds = 0, up = false, running = false }",   // out
+  "{ seconds = -3, up = true, running = true }",    // below 0: 0
+  "{ seconds = 1e12, up = true, running = true }",  // huge: held where %d prints it
+  "{ seconds = math.huge, up = true }",            // not finite: none
+  "{ seconds = 0/0, up = false }",                  // not a number: none
+  "{ seconds = '12', up = false }",                 // a string: none
+  "'12'",                                          // not a table: none
+  "{ seconds = 599.5, running = true }",            // no `up`: counting down, rounded up
+];
+const gameSpy = `
+function on_draw_hud(ui)
+  local seen = {}
+  local spy = setmetatable({ text = function(x, y, s, o)
+    seen[#seen + 1] = string.format('%q', s)
+    return ui.text(x, y, s, o)
+  end }, { __index = ui })
+  design.on_draw_hud(spy)
+  local line = 'game ' .. table.concat(seen, ' ')
+  if line ~= shown then shown = line; print(line) end
+end
+`;
+const gameDesign = () => design({ elements: GAME_TEXTS.map((text, i) => ({ id: `g${i}`, kind: "text", layer: "hud", anchor: "top-left", x: 10, y: 20 + 20 * i, text })) });
+PACKS.game_clock = {
+  design: gameDesign(),
+  main: `${MAIN_LUA_STUB}
+local clocks = { ${GAME_CLOCKS.map((c) => `function() return ${c} end`).join(",\n  ")} }
+local t, shown = 0, nil
+oss.game_clock = function() return clocks[math.min(#clocks, math.floor(t / 0.25) + 1)]() end
+local tick = on_tick
+function on_tick(dt)
+  tick(dt)
+  t = t + dt
+end
+${gameSpy}`,
+};
+// A client that predates the game clock: no oss.game_clock at all.
+PACKS.game_clock_none = {
+  design: gameDesign(),
+  main: `oss.game_clock = nil
+${MAIN_LUA_STUB}
+local shown = nil
+${gameSpy}`,
+};
+
 // The smallest valid WAV: 1 sample of silence, 8 kHz mono 8-bit.
 function silence() {
   const b = Buffer.alloc(45);

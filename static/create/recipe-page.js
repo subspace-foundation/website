@@ -4,7 +4,7 @@
 // recipe made and where each part now lives. The design is a normal one throughout: the editor
 // saves it as it changes, and Undo takes back a change.
 
-import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS, stackCorner,
+import { applyRecipe, partIds, stepsFor, digitFont, lastSecondsParts, timerSoundRoles, timerCounting, TIMER_COUNTS, TIMER_MOMENTS, TIMER_SHAPES, TIMER_SIZES, TIMER_SOUNDS, ANCHOR_WORDS, stackCorner,
   STREAK_TIERS, UNDER_ENERGY, BANNER_SHAPES, BANNER_SIZES, BANNER_SOUNDS, BANNER_BURSTS, bannerSoundRoles, bannerTiers,
   SCORE_LAYOUTS, SCORE_SHAPES, SCORE_SIZES, SCORE_SOUNDS, SAMPLE_SCORES, MAX_TEAMS, NAME_MAX, FREQ_MAX, TEAM_COLORS,
   sampleScoreParts, sampleGoalText, boardShows, FEED_KILLS, FEED_NEWEST, FEED_SIZES, FEED_SOUNDS, FEED_WORD_MAX, FEED_TOP_RIGHT,
@@ -655,7 +655,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
 
   const TIMER_QUESTIONS = {
     count: () => {
-      const counting = answers.count !== "arena";
+      const counting = timerCounting(answers);
       const help = TIMER_COUNTS.find((c) => c.id === answers.count)?.help;
       const mins = Math.floor(Number(answers.seconds) / 60) || 0, secs = Number(answers.seconds) % 60 || 0;
       const time = () => set("seconds", Number(m.value || 0) * 60 + Number(s.value || 0));
@@ -667,7 +667,8 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
         field("It counts", seg("It counts", TIMER_COUNTS, answers.count, (v) => set("count", v, { redraw: true })), help),
         counting ? field(answers.count === "down" ? "From" : "Up to", el("div", { class: "c2-rinline" }, m, el("span", { textContent: "min" }), s, el("span", { textContent: "s" })),
           answers.count === "up" ? "0:00 counts up for ever." : null) : null,
-        answers.count === "arena" ? el("p", { class: "c2-note", textContent: "The game mode's own clock (a round's time in a game mode the server runs) comes when the client lets packs read it." }) : null,
+        answers.count === "arena" ? el("p", { class: "c2-note", textContent: "For a round's time in a game mode the zone runs, pick The game's clock: the arena's timer is the arena's own." }) : null,
+        answers.count === "game" ? el("p", { class: "c2-note", textContent: "The client reads the clock from what the zone's game mode sends its game HUD, so the timer counts as the game mode's own HUD does. A client too old to read it shows -:--." }) : null,
       ];
     },
     moments: () => [
@@ -677,7 +678,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       el("p", { class: "c2-note", textContent: "Arena messages are the yellow lines; most classic game modes announce rounds in them. A key is one the client lets packs bind; players can rebind it." }),
     ],
     look: () => {
-      const counting = answers.count !== "arena";
+      const counting = timerCounting(answers);
       return [
         field("Shape", seg("Shape", TIMER_SHAPES, answers.shape, (v) => set("shape", v, { redraw: true })), TIMER_SHAPES.find((s) => s.id === answers.shape)?.help),
         answers.shape === "titled" ? field("Title", input({ value: answers.title, maxLength: 24, "aria-label": "Title" }, (v) => set("title", v))) : null,
@@ -692,8 +693,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     },
     place: () => placeRows("the box", TIMER_SIZES),
     sounds: () => {
-      const counting = answers.count !== "arena";
-      if (!counting) return [el("p", { class: "c2-note", textContent: "The arena's timer starts and stops on its own, so this timer has no moments to play sounds at. Rules in the When tab can play sounds at other moments." })];
+      if (!timerCounting(answers)) return [el("p", { class: "c2-note", textContent: `${answers.count === "game" ? "The game's clock" : "The arena's timer"} starts and stops on its own, so this timer has no moments to play sounds at. Rules in the When tab can play sounds at other moments.` })];
       const roles = timerSoundRoles(answers);
       return TIMER_SOUNDS.filter((s) => roles.includes(s.id)).map(soundRow);
     },
@@ -1273,6 +1273,10 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
     };
     if (answers.count === "arena") {
       rows.push(el("p", { class: "c2-note", textContent: "The stage's built-in arena runs no timer, so the timer shows nothing here. In an arena with a timer it shows the time left." }));
+      return rows;
+    }
+    if (answers.count === "game") {
+      rows.push(el("p", { class: "c2-note", textContent: "The stage runs no game mode, so the timer shows -:-- here. In a zone whose game mode runs a clock, it counts with it." }));
       return rows;
     }
     moment("start", "Start");
