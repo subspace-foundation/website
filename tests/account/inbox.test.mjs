@@ -1303,3 +1303,199 @@ test("a send still on its way when its pilot lets the name go keeps nothing for 
   assert.equal($("#ib-msg").textContent, "");
   assert.equal($("#ib-text").value, "");
 });
+
+test("a new holder's failed send is said under its own conversation, never the old holder's", async () => {
+  let answer;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+    "GET /api/me/messages?message=31": thread({ linked: false }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click(); // the new holder
+  await settle();
+  $("#ib-text").value = "to the new Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(2).click(); // Vega
+  await settle();
+  answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  await line(1).click(); // the old holder's conversation
+  await settle();
+  assert.equal($("#ib-msg").textContent, "", "not said under the old holder");
+  assert.equal($("#ib-text").value, "");
+  await line(0).click(); // the new holder's
+  await settle();
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
+  assert.equal($("#ib-text").value, "to the new Rigel");
+});
+
+for (const [label, messages] of [["empty", []], ["with a message", [msg({ id: 80, from: "Rigel", to: "Nova", text: "hi", mine: false })]]]) {
+  test(`a new holder's conversation (${label}) stays open when the old holder's release first shows`, async () => {
+    let stage = 0;
+    const lists = [
+      [conv(), conv({ id: 50, with: "Vega" })],
+      [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    ];
+    const f = routes(base({
+      "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+      "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages }),
+    }));
+    const { $ } = await openInbox(mount, f);
+    stage = 1; // the list isn't read again until the conversation opens
+    await $("#ib-new").click();
+    $("#ib-to-name").value = "Rigel";
+    await $("#ib-to").fire("submit");
+    await settle();
+    assert.equal($("#ib-compose").hidden, false, "still open to write");
+    assert.equal($("#ib-gone").hidden, true);
+  });
+}
+
+test("a profile hidden, shown again, then let go: the release is seen", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  stage = 1;
+  await page.refresh(); // hidden
+  stage = 2;
+  await page.refresh(); // shown again
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "typed after it came back";
+  stage = 3;
+  await page.refresh(); // let go, with no message since
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-text").value, "");
+});
+
+test("an open answered before the release, that lands after the list shows it, opens let go", async () => {
+  let stage = 0, rigel;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=31": () => new Promise((r) => { rigel = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  const opening = line(0).click();
+  await settle();
+  stage = 1;
+  await page.refresh(); // the release shows first
+  rigel(thread()); // the open's older answer: still linked
+  await opening;
+  await settle();
+  assert.equal($("#ib-compose").hidden, true);
+  assert.equal($("#ib-gone").hidden, false);
+});
+
+test("focus on the Profile link moves to the heading when the conversation is let go", async () => {
+  let stage = 0;
+  const lists = [[conv()], [conv({ linked: false })]];
+  const f = routes(base({ "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }) }));
+  const { $, doc, page } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-profile").focus();
+  stage = 1;
+  await page.refresh();
+  assert.ok(doc.activeElement === $("#ib-with"));
+});
+
+test("a new holder's draft stays when the old holder's release first shows", async () => {
+  let stage = 0;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv({ id: 80, at: NOW - 60 }), conv({ linked: false }), conv({ id: 50, with: "Vega" })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+    "GET /api/me/messages?message=80": thread({ messages: [msg({ id: 80, from: "Rigel", to: "Nova", text: "new here", mine: false })] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit"); // the new holder, before the list shows the change
+  await settle();
+  $("#ib-text").value = "for the new Rigel";
+  await Array.from($("#ib-convlist").children)[1].children[0].click(); // Vega
+  await settle();
+  stage = 1;
+  await page.refresh();
+  await Array.from($("#ib-convlist").children)[0].children[0].click(); // the new holder's line
+  await settle();
+  assert.equal($("#ib-text").value, "for the new Rigel");
+});
+
+test("a draft to a new holder with no messages yet stays through later reads", async () => {
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv({ linked: false }), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [] }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  $("#ib-text").value = "hello, new Rigel";
+  await Array.from($("#ib-convlist").children)[1].children[0].click(); // Vega
+  await settle();
+  await page.refresh();
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  assert.equal($("#ib-text").value, "hello, new Rigel");
+});
+
+test("another pilot letting a name go while a send goes leaves that send's failure alone", async () => {
+  let stage = 0, answer;
+  const lists = [
+    [conv(), conv({ id: 50, with: "Vega" })],
+    [conv(), conv({ id: 50, with: "Vega", linked: false })],
+  ];
+  const f = routes(base({
+    "GET /api/me/inbox": () => inbox({ conversations: lists[stage] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", linked: false, messages: [msg({ id: 50, to: "Vega", text: "from Vega" })] }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const line = (i) => Array.from($("#ib-convlist").children)[i].children[0];
+  await line(0).click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await line(1).click();
+  await settle();
+  stage = 1;
+  await page.refresh(); // Vega, not Rigel, lets go
+  answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  await line(0).click();
+  await settle();
+  assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
+  assert.equal($("#ib-text").value, "to Rigel");
+});
