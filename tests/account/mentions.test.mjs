@@ -149,3 +149,19 @@ test("a one-name field suggests from what it holds and takes the name picked", a
   assert.equal(f.value, "Novice");
   assert.equal(calls.length, 1, "no new list for the name just put in");
 });
+
+test("an older lookup that fails late doesn't close the newer list", async () => {
+  const doc = { createElement: (t) => new El(t, doc) };
+  const f = new El("textarea", doc);
+  const pending = [];
+  const fetch = () => new Promise((resolve, reject) => pending.push({ resolve, reject }));
+  const pop = attachMentions(doc, f, { fetch });
+  const first = f.type_("Hi @Ve");
+  const second = f.type_("Hi @Veg");
+  pending[1].resolve({ ok: true, status: 200, json: async () => ({ names: ["Vega"] }) });
+  await second;
+  assert.equal(pop.hidden, false);
+  pending[0].reject(new Error("network"));
+  await first;
+  assert.equal(pop.hidden, false, "still open for @Veg");
+});

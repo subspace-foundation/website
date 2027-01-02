@@ -142,7 +142,7 @@ export function attachMentions(doc, field, env = {}) {
       items = (Array.isArray(b?.names) ? b.names : []).filter((n) => typeof n === "string").slice(0, 6);
       pick = 0;
       render();
-    } catch { close(); }
+    } catch { if (mine === ticket) close(); }
   });
   field.addEventListener("keydown", (e) => {
     if (pop.hidden || !items.length) return;

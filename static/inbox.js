@@ -5,8 +5,9 @@
 //
 // A conversation joins one of the account's pilot names and one of theirs: it says which of the
 // account's names ("as") when the account holds more than one, and every message sent from it
-// sends that name, so the service never has to guess. A pilot who has let their name go stays in
-// the list, unlinked, and takes no new messages. Everything pilots wrote is set as text.
+// sends that name, so the service never has to guess. A pilot who has let their name go (or
+// whose profile the admins hid) stays in the list, unlinked, and takes no new messages. Everything
+// pilots wrote is set as text.
 
 import { api, messageFor, signInHref } from "./account.js";
 import { attachMentions, pilotHref } from "./mentions.js";
@@ -47,6 +48,13 @@ export function threadPath(by, before) {
 
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
+/** Whether `node` is `box` or inside it. */
+function isIn(node, box) {
+  if (box.contains) return box.contains(node);
+  for (let n = node; n; n = n.parent) if (n === box) return true;
+  return false;
+}
+
 export function mount(doc = document, env = {}) {
   const root = doc.querySelector("[data-inbox]");
   if (!root) return null;
@@ -66,12 +74,17 @@ export function mount(doc = document, env = {}) {
   const bdi = (text) => el("bdi", "", text);
   const say = (text, kind = "err") => { const m = $("#ib-msg"); m.textContent = text || ""; m.dataset.kind = text ? kind : ""; };
   const setCount = (node, n) => { node.hidden = !n; node.textContent = n ? String(n) : ""; };
+  const live = (text) => { $("#ib-live").textContent = text; };
+  const convKey = (c) => [c.as, c.with, c.linked].map(String).join("\u0000").toLowerCase();
+  const sameConv = (a, b) => !!a && !!b && convKey(a) === convKey(b);
 
   let myNames = [];
   let data = null;
   /** The open conversation: { with, as, linked, oldest }, or null. */
   let open = null;
   let openTicket = 0;
+  /** Conversation reads the pilot asked for that have not answered yet. */
+  let opening = 0;
   let loadTicket = 0;
   let sending = false;
   let reading = false;
@@ -156,16 +169,17 @@ export function mount(doc = document, env = {}) {
 
   function convLine(c) {
     const li = el("li");
-    const isOpen = open && same(open.with, c.with) && same(open.as, c.as) && open.linked === c.linked;
+    const isOpen = sameConv(open, c);
     const b = el("button", "ib-conv" + (c.unread ? " unread" : "") + (isOpen ? " current" : ""));
     b.type = "button";
     b.dataset.id = String(c.id);
+    b.dataset.key = convKey(c);
     if (isOpen) b.setAttribute("aria-current", "true");
     const top = el("span", "ib-conv-top");
     const who = el("b", "ib-conv-with");
     who.append(bdi(c.with));
     top.append(who);
-    if (!c.linked) top.append(el("span", "ib-dim", " (name let go)"));
+    if (!c.linked) top.append(el("span", "ib-dim", " (takes no messages)"));
     if (myNames.length > 1) {
       const as = el("span", "ib-dim", " as ");
       as.append(bdi(c.as));
@@ -181,13 +195,24 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
+  /** Shows `data`. A conversation or note that had the focus has it again once redrawn. */
   function render() {
+    const had = doc.activeElement;
+    const inList = (id) => !!had && isIn(had, $(id));
+    const convFocus = inList("#ib-convlist") ? had.dataset && had.dataset.key : null;
+    const noteFocus = inList("#ib-notelist") ? had.getAttribute && had.getAttribute("href") : null;
     setCount($("#ib-notecount"), data.counts.notes);
     setCount($("#ib-msgcount"), data.counts.messages);
     $("#ib-notelist").replaceChildren(...data.notes.map(noteLine));
     $("#ib-notenone").hidden = data.notes.length > 0;
     $("#ib-convlist").replaceChildren(...data.conversations.map(convLine));
     $("#ib-convnone").hidden = data.conversations.length > 0;
+    const again = convFocus
+      ? Array.from($("#ib-convlist").querySelectorAll(".ib-conv")).find((b) => b.dataset.key === convFocus)
+      : noteFocus
+        ? Array.from($("#ib-notelist").querySelectorAll(".ib-note-link")).find((a) => a.getAttribute("href") === noteFocus)
+        : null;
+    if (again) again.focus();
   }
 
   /** Reads the inbox again and shows it; a read that is overtaken by a later one is dropped. */
@@ -214,15 +239,41 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** Shows the conversation `by` (see threadPath); `older` adds the page before the oldest shown. */
+  /** Adds messages the open conversation doesn't show yet at its end; the ones added. */
+  function addNew(messages) {
+    const list = $("#ib-msglist");
+    const shown = new Set(Array.from(list.children).map((li) => li.dataset.id));
+    const added = messages.filter((m) => !shown.has(String(m.id)));
+    if (!added.length) return added;
+    // follows the end only for a pilot who was reading it
+    const atEnd = !(list.scrollHeight > list.scrollTop + list.clientHeight + 40);
+    for (const m of added) list.append(msgLine(m));
+    $("#ib-empty").hidden = true;
+    if (atEnd) list.scrollTop = list.scrollHeight || 0;
+    return added;
+  }
+
+  /** Shows the conversation `by` (see threadPath); `older` adds the page before the oldest shown.
+      `quiet`, for the header's news, adds only what is new to the open one; it waits for nothing
+      and gives way to anything the pilot asked for. */
   async function openThread(by, { older = false, quiet = false } = {}) {
+    if (quiet && opening) return;
+    const was = open;
     const mine = ++openTicket;
+    if (!quiet) opening++;
     const r = await call(threadPath(by, older ? open && open.oldest : null));
-    if (mine !== openTicket) return;
+    if (!quiet) opening--;
+    if (mine !== openTicket || (quiet && open !== was)) return;
     if (r.status === 401) return signedOut();
-    if (!r.ok || !r.data) { say(messageFor(r)); return; }
+    if (!r.ok || !r.data) { if (!quiet) say(messageFor(r)); return; }
     const t = r.data;
     const list = $("#ib-msglist");
+    if (quiet) {
+      const theirs = addNew(t.messages || []).filter((m) => !m.mine);
+      if (theirs.length) live(`New message from ${t.with}.`);
+      void refresh().then(tell);
+      return;
+    }
     const items = (t.messages || []).map(msgLine);
     if (older) {
       // before the oldest shown, in their own order
@@ -242,7 +293,7 @@ export function mount(doc = document, env = {}) {
       $("#ib-compose").hidden = !t.linked;
       const gone = $("#ib-gone");
       gone.hidden = t.linked;
-      gone.replaceChildren(bdi(t.with), " has let this name go. The conversation stays here, but it takes no new messages.");
+      gone.replaceChildren(bdi(t.with), " takes no new messages: the name was let go, or the profile is hidden. The conversation stays here.");
       $("#ib-empty").hidden = items.length > 0;
       $("#ib-empty").replaceChildren("No messages with ", bdi(t.with), " yet. Say hello.");
       if (!quiet) {
@@ -264,7 +315,8 @@ export function mount(doc = document, env = {}) {
     if (!text) { say("Write something first."); $("#ib-text").focus(); return; }
     sending = true;
     $("#ib-send").disabled = true;
-    const r = await call("/api/me/messages", { method: "POST", body: { to: open.with, as: open.as, text } });
+    const to = open;
+    const r = await call("/api/me/messages", { method: "POST", body: { to: to.with, as: to.as, text } });
     sending = false;
     $("#ib-send").disabled = false;
     if (r.status === 401) return signedOut();
@@ -272,11 +324,12 @@ export function mount(doc = document, env = {}) {
     // what was typed while it went stays in the box
     if ($("#ib-text").value.trim() === text) $("#ib-text").value = "";
     say("");
-    $("#ib-empty").hidden = true;
-    const list = $("#ib-msglist");
-    list.append(msgLine(r.data.sent));
-    list.scrollTop = list.scrollHeight || 0;
-    $("#ib-text").focus();
+    // shown only in its own conversation: the pilot may have opened another meanwhile
+    if (sameConv(open, to)) {
+      addNew([r.data.sent]);
+      $("#ib-msglist").scrollTop = $("#ib-msglist").scrollHeight || 0;
+      $("#ib-text").focus();
+    }
     void refresh();
   }
 
@@ -381,8 +434,11 @@ export function mount(doc = document, env = {}) {
     lastMsgs = msgs;
     lastNote = note;
     if (!more || !data) return;
-    if (open && open.linked && msgs) void openThread({ with: open.with, as: open.as }, { quiet: true });
-    else void refresh();
+    void refresh().then((ok) => {
+      if (!ok || !open || !open.linked) return;
+      const c = data.conversations.find((x) => sameConv(x, open));
+      if (c && c.unread) void openThread({ with: open.with, as: open.as }, { quiet: true });
+    });
   });
 
   const ready = load();

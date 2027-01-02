@@ -3,7 +3,8 @@
 // service's GET /api/me/inbox/count (site-service docs/api.md "Inbox").
 //
 // It asks every half minute while the page is in view, and when the page comes back into view.
-// What it has already popped up is kept in this browser, so a new page doesn't pop it up again.
+// What it has already popped up is kept in this browser and read again before each check, so
+// another page or tab doesn't pop it up again.
 // The inbox page itself pops nothing up: it hears the same answer ("foundation:inbox") and brings
 // its lists up to date. Pilots' text is set as text.
 
@@ -54,13 +55,16 @@ export function mount(doc = document, env = {}) {
     return e;
   };
 
-  // what was popped up already: { who, seen (the newest note), msgs (unread messages) }
-  let kept = {};
-  try { kept = JSON.parse((store && store.getItem(STORE_KEY)) || "{}") || {}; } catch { kept = {}; }
-  // another pilot signed in on this browser: nothing of theirs counts as seen
-  if (kept.who !== who) kept = { who };
-  let seen = Number.isInteger(kept.seen) ? kept.seen : null;
-  let seenMsgs = Number.isInteger(kept.msgs) ? kept.msgs : null;
+  // what was popped up already: { who, seen (the `latest` seen), msgs (unread messages) }
+  let seen = null, seenMsgs = null;
+  function recall() {
+    let kept = {};
+    try { kept = JSON.parse((store && store.getItem(STORE_KEY)) || "{}") || {}; } catch { kept = {}; }
+    // another pilot signed in on this browser: nothing of theirs counts as seen
+    if (kept.who !== who) return;
+    if (Number.isInteger(kept.seen)) seen = kept.seen;
+    if (Number.isInteger(kept.msgs)) seenMsgs = kept.msgs;
+  }
   const keep = () => {
     try { store && store.setItem(STORE_KEY, JSON.stringify({ who, seen, msgs: seenMsgs })); } catch { /* private mode */ }
   };
@@ -73,21 +77,22 @@ export function mount(doc = document, env = {}) {
       host.setAttribute("aria-live", "polite");
       doc.body.append(host);
     }
-    const t = el("a", "toast");
-    t.href = href;
+    const t = el("div", "toast");
+    const a = el("a", "toast-link");
+    a.href = href;
     const b = el("b", "toast-title");
     b.append(...title);
-    t.append(b);
+    a.append(b);
     if (text) {
       const s = el("span", "toast-text", clip(text));
       s.setAttribute("dir", "auto");
-      t.append(s);
+      a.append(s);
     }
     const x = el("button", "toast-x", "✕");
     x.type = "button";
     x.setAttribute("aria-label", "Dismiss");
-    x.addEventListener("click", (e) => { e.preventDefault?.(); e.stopPropagation?.(); t.remove(); });
-    t.append(x);
+    x.addEventListener("click", () => t.remove());
+    t.append(a, x);
     host.append(t);
     later(() => t.classList.add("gone"), TOAST_MS);
     later(() => t.remove(), TOAST_MS + FADE_MS);
@@ -99,7 +104,10 @@ export function mount(doc = document, env = {}) {
   async function check() {
     if (doc.hidden || running) return null;
     running = true;
-    const r = await api(`/api/me/inbox/count?after=${seen ?? 0}`, {}, fetchImpl);
+    recall();
+    // the first check in this browser only learns where things stand
+    const after = seen === null ? "" : `?after=${seen}`;
+    const r = await api("/api/me/inbox/count" + after, {}, fetchImpl);
     running = false;
     if (r.status === 401) { key.hidden = true; return null; }
     if (!r.ok || !r.data) return null;

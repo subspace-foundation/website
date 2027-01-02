@@ -86,7 +86,7 @@ test("with two names or more, notes and conversations say which name", async () 
     "GET /api/me/inbox": inbox({ notes: [note({ to: "Star" })], conversations: [conv({ as: "Star", linked: false, from_me: true, unread: 0 })] }) }));
   const { $ } = await openInbox(mount, f);
   assert.match(texts($("#ib-notelist"))[0], /· to Star/);
-  assert.deepEqual(texts($("#ib-convlist")), ["Rigel (name let go) as Star2 h agoYou: See you"]);
+  assert.deepEqual(texts($("#ib-convlist")), ["Rigel (takes no messages) as Star2 h agoYou: See you"]);
 });
 
 test("an empty inbox says how to start", async () => {
@@ -164,7 +164,7 @@ test("a pilot who let the name go: readable, unlinked, and nothing to write in",
   assert.equal($("#ib-compose").hidden, true);
   assert.equal($("#ib-profile").hidden, true);
   assert.equal($("#ib-gone").hidden, false);
-  assert.match($("#ib-gone").textContent, /^Rigel has let this name go/);
+  assert.match($("#ib-gone").textContent, /^Rigel takes no new messages/);
   assert.ok(doc.activeElement === $("#ib-with"));
 });
 
@@ -374,7 +374,9 @@ test("a conversation answered late gives way to the one opened after it", async 
 });
 
 test("when the header hears of a new message, the open conversation is read again", async () => {
-  const f = routes(base({ "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [msg({ id: 60, text: "new" })] }) }));
+  const f = routes(base({ "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [
+    msg({ id: 31, from: "Rigel", to: "Nova", text: "See you", mine: false }),
+    msg({ id: 60, from: "Rigel", to: "Nova", text: "new", mine: false })] }) }));
   const { $, win } = await openInbox(mount, f);
   await Array.from($("#ib-convlist").children)[0].children[0].click();
   await settle();
@@ -387,7 +389,94 @@ test("when the header hears of a new message, the open conversation is read agai
   await win.send("foundation:inbox", { messages: 1, latest: 12 });
   await settle();
   assert.ok(keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"));
-  assert.deepEqual(texts($("#ib-msglist")), ["new2 h ago"]);
+  // what is new is added; what was shown stays, and a screen reader hears of it
+  assert.deepEqual(texts($("#ib-msglist")), ["Around tonight?2 h ago", "See you2 h ago", "new2 h ago"]);
+  assert.equal($("#ib-live").textContent, "New message from Rigel.");
+});
+
+test("news of messages elsewhere leaves the open conversation alone", async () => {
+  const f = routes(base({ "GET /api/me/inbox": inbox({ conversations: [conv({ unread: 0 }), conv({ id: 50, with: "Vega", unread: 1 })] }) }));
+  const { $, win } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  await win.send("foundation:inbox", { messages: 0, latest: 12 });
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await settle();
+  assert.ok(!keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"));
+});
+
+test("the header's news never overrides a conversation the pilot just opened", async () => {
+  let late;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": () => new Promise((r) => { late = r; }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [msg({ id: 61, text: "quiet" })] }),
+  }));
+  const { $, win } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  const vega = Array.from($("#ib-convlist").children)[1].children[0];
+  const opening = vega.click();
+  await settle();
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await win.send("foundation:inbox", { messages: 2, latest: 12 });
+  await settle();
+  assert.ok(!keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"), "waits while the pilot's own read runs");
+  late(thread({ with: "Vega", messages: [msg({ id: 50, text: "from Vega" })] }));
+  await opening;
+  await settle();
+  assert.equal($("#ib-with").textContent, "Vega");
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+});
+
+test("a message that goes after the pilot opened another conversation shows only in its own", async () => {
+  let answer;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, text: "from Vega" })] }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  $("#ib-text").value = "to Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await Array.from($("#ib-convlist").children)[1].children[0].click();
+  await settle();
+  answer([200, { sent: msg({ id: 70, text: "to Rigel" }) }]);
+  await going;
+  await settle();
+  assert.equal(f.calls.find((c) => c.key === "POST /api/me/messages").body.to, "Rigel");
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
+  assert.equal($("#ib-text").value, "", "sent: not left to go again to Vega");
+});
+
+test("a read of the inbox overtaken by a later one is dropped", async () => {
+  const answers = [];
+  let n = 0;
+  const f = routes(base({
+    "GET /api/me/inbox": () => (n++ === 0 ? inbox() : new Promise((r) => answers.push(r))),
+  }));
+  const { $, page } = await openInbox(mount, f);
+  const first = page.refresh(), second = page.refresh();
+  answers[1](inbox({ conversations: [conv({ with: "Newer" })] }));
+  await second;
+  answers[0](inbox({ conversations: [conv({ with: "Older" })] }));
+  await first;
+  assert.match(texts($("#ib-convlist"))[0], /^Newer/);
+});
+
+test("the focus stays on the same line when the lists are drawn again", async () => {
+  const f = routes(base({ "GET /api/me/inbox": inbox({ conversations: [conv({ id: 50, with: "Vega" }), conv()] }) }));
+  const { $, doc, page } = await openInbox(mount, f);
+  Array.from($("#ib-convlist").children)[1].children[0].focus();
+  await page.refresh();
+  const now = Array.from($("#ib-convlist").children)[1].children[0];
+  assert.ok(doc.activeElement === now, "the new Rigel line");
+  $("#ib-notelist").children[0].children[0].focus();
+  await page.refresh();
+  assert.ok(doc.activeElement === $("#ib-notelist").children[0].children[0]);
 });
 
 test("when the header hears of a new note, the lists are read again", async () => {

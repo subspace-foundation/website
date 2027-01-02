@@ -34,6 +34,9 @@ function win() {
   return { events, CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o.detail; } }, dispatchEvent(e) { events.push(e); } };
 }
 
+const FIRST = "GET /api/me/inbox/count";
+/** One answer for the first check (no `after`) and later ones while nothing was there yet. */
+const at0 = (answer) => ({ [FIRST]: answer, "GET /api/me/inbox/count?after=0": answer });
 const count = (o = {}) => [200, { notes: 0, messages: 0, latest: 0, fresh: [], ...o }];
 const fresh = (o) => ({ id: 12, kind: "mention", to: "Nova", actor: "Vega", actor_linked: true, wall: "Lyra", thread: 9, text: "hi @Nova", created_at: 1, read: false, ...o });
 
@@ -69,7 +72,7 @@ test("no key on the page: nothing runs", () => {
 });
 
 test("shows the key with the unread count, and says it", async () => {
-  const s = await start({ "GET /api/me/inbox/count?after=0": count({ notes: 2, messages: 3, latest: 12 }) });
+  const s = await start(at0(count({ notes: 2, messages: 3, latest: 12 })));
   assert.equal(s.key.hidden, false);
   assert.equal(s.badge.hidden, false);
   assert.equal(s.badge.textContent, "5");
@@ -78,29 +81,29 @@ test("shows the key with the unread count, and says it", async () => {
 });
 
 test("nothing unread: no badge, plain label", async () => {
-  const s = await start({ "GET /api/me/inbox/count?after=0": count() });
+  const s = await start(at0(count()));
   assert.equal(s.key.hidden, false);
   assert.equal(s.badge.hidden, true);
   assert.equal(s.key.getAttribute("aria-label"), "Inbox");
 });
 
 test("signed out: the key stays hidden; a service that can't answer changes nothing", async () => {
-  const a = await start({ "GET /api/me/inbox/count?after=0": [401, {}] });
+  const a = await start(at0([401, {}]));
   assert.equal(a.key.hidden, true);
   assert.equal(a.w.events.length, 0);
   // signed out later (on another tab): the key goes
   let n = 0;
-  const later = await start({ "GET /api/me/inbox/count?after=0": () => (n++ ? [401, {}] : count({ messages: 1 })) });
+  const later = await start(at0(() => (n++ ? [401, {}] : count({ messages: 1 }))));
   assert.equal(later.key.hidden, false);
   await later.k.check();
   assert.equal(later.key.hidden, true);
-  const b = await start({ "GET /api/me/inbox/count?after=0": [503, {}] });
+  const b = await start(at0([503, {}]));
   assert.equal(b.key.hidden, true);
   assert.equal(b.store.m.size, 0, "nothing kept");
 });
 
 test("the first check on a browser pops nothing up; it only learns what's there", async () => {
-  const s = await start({ "GET /api/me/inbox/count?after=0": count({ notes: 1, messages: 2, latest: 12, fresh: [fresh()] }) });
+  const s = await start(at0(count({ notes: 1, messages: 2, latest: 12, fresh: [fresh()] })));
   assert.equal(s.toasts().length, 0);
   assert.deepEqual(JSON.parse(s.store.getItem(STORE_KEY)), { who: "Nova", seen: 12, msgs: 2 });
 });
@@ -108,21 +111,24 @@ test("the first check on a browser pops nothing up; it only learns what's there"
 test("later checks pop up what's new, oldest first, and then ask after the newest", async () => {
   let n = 0;
   const s = await start({
-    "GET /api/me/inbox/count?after=0": count({ latest: 10, messages: 1 }),
+    [FIRST]: count({ latest: 10, messages: 1 }),
     "GET /api/me/inbox/count?after=10": () => (n++ ? count() : count({ latest: 12, messages: 2, notes: 2,
       fresh: [fresh({ id: 12, kind: "wall", actor: "Iron Kite", wall: "Nova", text: "x".repeat(200) }), fresh({ id: 11, kind: "reply" })] })),
     "GET /api/me/inbox/count?after=12": count({ latest: 12, messages: 2 }),
   });
   await s.k.check();
   const t = s.toasts();
-  assert.deepEqual(t.map((a) => a.href), ["/pilot/?name=Lyra#post-11", "/pilot/?name=Nova#post-12", "/inbox/#messages"]);
-  assert.equal(t[0].children[0].textContent, "Vega replied in your thread");
-  assert.equal(t[0].children[0].children[0].tagName, "BDI");
-  assert.equal(t[1].children[0].textContent, "Iron Kite wrote on your wall");
-  assert.equal([...t[1].children[1].textContent].length, 120);
-  assert.equal(t[1].children[1].getAttribute("dir"), "auto");
-  assert.equal(t[2].children[0].textContent, "New message");
-  assert.equal(t[2].children[1].textContent, "You have 2 unread messages.");
+  const link = (x) => x.children[0];
+  assert.deepEqual(t.map((x) => x.tagName), ["DIV", "DIV", "DIV"], "a box, not a link holding a button");
+  assert.deepEqual(t.map((x) => link(x).href), ["/pilot/?name=Lyra#post-11", "/pilot/?name=Nova#post-12", "/inbox/#messages"]);
+  assert.equal(link(t[0]).children[0].textContent, "Vega replied in your thread");
+  assert.equal(link(t[0]).children[0].children[0].tagName, "BDI");
+  assert.equal(link(t[1]).children[0].textContent, "Iron Kite wrote on your wall");
+  assert.equal([...link(t[1]).children[1].textContent].length, 120);
+  assert.equal(link(t[1]).children[1].getAttribute("dir"), "auto");
+  assert.equal(link(t[2]).children[0].textContent, "New message");
+  assert.equal(link(t[2]).children[1].textContent, "You have 2 unread messages.");
+  assert.ok(t.every((x) => link(x).all().every((n) => n.tagName !== "BUTTON")));
   assert.equal(s.body.querySelector(".toasts").getAttribute("aria-live"), "polite");
   // the same again pops nothing more
   await s.k.check();
@@ -132,16 +138,16 @@ test("later checks pop up what's new, oldest first, and then ask after the newes
 
 test("one new message says so in the singular; fewer unread pops nothing", async () => {
   let n = 0;
-  const s = await start({ "GET /api/me/inbox/count?after=0": () => [count({ messages: 0 }), count({ messages: 1 }), count({ messages: 0 })][n++] });
+  const s = await start(at0(() => [count({ messages: 0 }), count({ messages: 1 }), count({ messages: 0 })][n++]));
   await s.k.check();
-  assert.equal(s.toasts().at(-1).children[1].textContent, "You have an unread message.");
+  assert.equal(s.toasts().at(-1).children[0].children[1].textContent, "You have an unread message.");
   await s.k.check();
   assert.equal(s.toasts().length, 1);
 });
 
 test("a pop-up fades, goes, and can be dismissed", async () => {
   let n = 0;
-  const s = await start({ "GET /api/me/inbox/count?after=0": () => (n++ ? count({ messages: 1 }) : count()) });
+  const s = await start(at0(() => (n++ ? count({ messages: 1 }) : count())));
   await s.k.check();
   const [t] = s.toasts();
   assert.deepEqual(s.timers.map((x) => x.ms), [TOAST_MS, TOAST_MS + FADE_MS]);
@@ -151,22 +157,20 @@ test("a pop-up fades, goes, and can be dismissed", async () => {
   assert.equal(s.toasts().length, 0);
 });
 
-test("the dismiss button takes the pop-up away without following it", async () => {
+test("the dismiss button, beside the link, takes the pop-up away", async () => {
   let n = 0;
-  const s = await start({ "GET /api/me/inbox/count?after=0": () => (n++ ? count({ messages: 1 }) : count()) });
+  const s = await start(at0(() => (n++ ? count({ messages: 1 }) : count())));
   await s.k.check();
   const [t] = s.toasts();
   const x = t.children.find((c) => c.tagName === "BUTTON");
   assert.equal(x.getAttribute("aria-label"), "Dismiss");
-  let prevented = false, stopped = false;
-  await x.fire("click", { preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
-  assert.ok(prevented && stopped);
+  await x.click();
   assert.equal(s.toasts().length, 0);
 });
 
 test("on the inbox page nothing pops up, but the page hears of it", async () => {
   let n = 0;
-  const s = await start({ "GET /api/me/inbox/count?after=0": () => (n++ ? count({ messages: 1, latest: 0 }) : count()) }, { path: "/inbox/" });
+  const s = await start(at0(() => (n++ ? count({ messages: 1, latest: 0 }) : count())), { path: "/inbox/" });
   await s.k.check();
   assert.equal(s.toasts().length, 0);
   assert.equal(s.w.events.length, 2);
@@ -177,18 +181,19 @@ test("on the inbox page nothing pops up, but the page hears of it", async () => 
 test("what was seen is kept across pages, for the same pilot only", async () => {
   const store = memStore({ [STORE_KEY]: JSON.stringify({ who: "Nova", seen: 10, msgs: 1 }) });
   const s = await start({ "GET /api/me/inbox/count?after=10": count({ latest: 11, messages: 1, fresh: [fresh({ id: 11 })] }) }, { store });
+  assert.equal(s.f.calls[0].key, "GET /api/me/inbox/count?after=10", "what was seen on another page");
   assert.equal(s.toasts().length, 1, "the note only: the message was seen");
   const other = memStore({ [STORE_KEY]: JSON.stringify({ who: "Star", seen: 10, msgs: 1 }) });
-  const o = await start({ "GET /api/me/inbox/count?after=0": count({ latest: 11, messages: 1, fresh: [fresh({ id: 11 })] }) }, { store: other });
+  const o = await start(at0(count({ latest: 11, messages: 1, fresh: [fresh({ id: 11 })] })), { store: other });
   assert.equal(o.toasts().length, 0, "another pilot's: starts again");
   assert.equal(JSON.parse(other.getItem(STORE_KEY)).who, "Nova");
   const broken = memStore({ [STORE_KEY]: "{not json" });
-  const b = await start({ "GET /api/me/inbox/count?after=0": count() }, { store: broken });
+  const b = await start(at0(count()), { store: broken });
   assert.equal(b.key.hidden, false);
 });
 
 test("a hidden page doesn't ask; coming back into view does", async () => {
-  const s = await start({ "GET /api/me/inbox/count?after=0": count() });
+  const s = await start(at0(count()));
   s.doc.hidden = true;
   assert.equal(await s.k.check(), null);
   s.intervals[0].fn();
@@ -204,7 +209,7 @@ test("one check at a time", async () => {
   let release;
   const gate = new Promise((r) => { release = r; });
   const h = header();
-  const f = routes({ "GET /api/me/inbox/count?after=0": () => gate.then(() => count()) });
+  const f = routes(at0(() => gate.then(() => count())));
   const k = mount(h.doc, { fetch: f, location: { pathname: "/" }, window: win(), store: memStore(), setInterval() {} });
   const second = k.check();
   release();
@@ -216,6 +221,37 @@ test("one check at a time", async () => {
 test("the inbox page can ask for a check", async () => {
   const w = win();
   const h = header();
-  mount(h.doc, { fetch: routes({ "GET /api/me/inbox/count?after=0": count() }), location: { pathname: "/" }, window: w, store: memStore(), setInterval() {} });
+  mount(h.doc, { fetch: routes(at0(count())), location: { pathname: "/" }, window: w, store: memStore(), setInterval() {} });
   assert.equal(typeof w.foundationCheckInbox, "function");
+});
+
+test("the first note an account ever gets pops up", async () => {
+  let n = 0;
+  const s = await start({
+    [FIRST]: count(),
+    "GET /api/me/inbox/count?after=0": () => (n++ ? count() : count({ notes: 1, latest: 5, fresh: [fresh({ id: 5, kind: "wall", wall: "Nova" })] })),
+  });
+  assert.deepEqual(s.f.calls.map((c) => c.key), [FIRST], "the first check only learns where things stand");
+  await s.k.check();
+  assert.deepEqual(s.f.calls.map((c) => c.key), [FIRST, "GET /api/me/inbox/count?after=0"]);
+  assert.equal(s.toasts().length, 1);
+  assert.equal(s.toasts()[0].children[0].href, "/pilot/?name=Nova#post-5");
+});
+
+test("another tab's pop-ups count as seen here", async () => {
+  const store = memStore();
+  let calls = 0;
+  const table = {
+    [FIRST]: count({ latest: 10 }),
+    "GET /api/me/inbox/count?after=10": () => { calls++; return count({ latest: 11, messages: 1, fresh: [fresh({ id: 11 })] }); },
+    "GET /api/me/inbox/count?after=11": count({ latest: 11, messages: 1 }),
+  };
+  const a = await start(table, { store });
+  // a second tab opens later; by then there is news, and it pops it up
+  const b = await start(table, { store });
+  assert.equal(b.toasts().length, 2, "the note and the message");
+  await a.k.check();
+  assert.equal(a.toasts().length, 0, "not again in the first tab");
+  assert.equal(a.f.calls.at(-1).key, "GET /api/me/inbox/count?after=11");
+  assert.equal(calls, 1);
 });
