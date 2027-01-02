@@ -286,3 +286,9 @@ test("a pilot reader that fails keeps the pilot it had", async () => {
   await s.k.check();
   assert.equal(s.f.calls.length, 3, "checks go on");
 });
+
+test("a pilot reader that fails at once still mounts the key", async () => {
+  const s = await start(at0(count({ messages: 1 })), { who: () => { throw new Error("storage"); } });
+  assert.equal(s.key.hidden, false);
+  assert.equal(s.badge.textContent, "1");
+});

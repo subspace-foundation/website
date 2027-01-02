@@ -85,7 +85,6 @@ export function mount(doc = document, env = {}) {
   /** The open conversation: { with, as, linked, oldest }, or null. */
   let open = null;
   let openTicket = 0;
-  /** Conversation reads the pilot asked for that have not answered yet. */
   // messages added to the open conversation by a send or the header's news, so far
   let merges = 0;
   let loadTicket = 0;
@@ -175,7 +174,6 @@ export function mount(doc = document, env = {}) {
     const isOpen = sameConv(open, c);
     const b = el("button", "ib-conv" + (c.unread ? " unread" : "") + (isOpen ? " current" : ""));
     b.type = "button";
-    b.dataset.id = String(c.id);
     b.dataset.key = pairKey(c);
     b.dataset.id = String(c.id);
     if (isOpen) b.setAttribute("aria-current", "true");
@@ -249,20 +247,27 @@ export function mount(doc = document, env = {}) {
     return li;
   }
 
-  /** Adds messages the open conversation doesn't show yet, each in its place by id (one that
-      came before a message the pilot just sent goes above it); the ones added. */
-  function addNew(messages) {
+  /** Puts the messages the open conversation doesn't show yet each in its place by id (one
+      that came before a message the pilot just sent goes above it); the ones put. */
+  function place(messages) {
     const list = $("#ib-msglist");
     const shown = new Set(Array.from(list.children).map((li) => li.dataset.id));
     const added = messages.filter((m) => !shown.has(String(m.id)));
-    if (!added.length) return added;
-    merges++;
-    // follows the end only for a pilot who was reading it
-    const atEnd = !(list.scrollHeight > list.scrollTop + list.clientHeight + 40);
     for (const m of added) {
       const next = Array.from(list.children).find((li) => Number(li.dataset.id) > m.id) || null;
       list.insertBefore(msgLine(m), next);
     }
+    return added;
+  }
+
+  /** Adds what is new to the open conversation (see place); the ones added. */
+  function addNew(messages) {
+    const list = $("#ib-msglist");
+    // follows the end only for a pilot who was reading it
+    const atEnd = !(list.scrollHeight > list.scrollTop + list.clientHeight + 40);
+    const added = place(messages);
+    if (!added.length) return added;
+    merges++;
     $("#ib-empty").hidden = true;
     if (atEnd) list.scrollTop = list.scrollHeight || 0;
     return added;
@@ -276,22 +281,24 @@ export function mount(doc = document, env = {}) {
     const mine = quiet ? null : ++openTicket;
     const was = open, before = merges;
     const r = await call(threadPath(by, older ? open && open.oldest : null));
-    if (quiet ? !sameConv(open, was) : mine !== openTicket) return;
-    if (r.status === 401) return signedOut();
-    if (!r.ok || !r.data) { if (!quiet) say(messageFor(r)); return; }
-    const t = r.data;
-    const list = $("#ib-msglist");
+    if (r.status === 401 && (quiet || mine === openTicket)) return signedOut();
     if (quiet) {
-      const theirs = addNew(t.messages || []).filter((m) => !m.mine);
-      if (theirs.length) live(`New message from ${t.with}.`);
+      if (sameConv(open, was) && r.ok && r.data) {
+        const theirs = addNew(r.data.messages || []).filter((m) => !m.mine);
+        if (theirs.length) live(`New message from ${r.data.with}.`);
+      }
+      // the lists and the header catch up, whether or not this was kept
       void refresh().then(tell);
       return;
     }
+    if (mine !== openTicket) return;
+    if (!r.ok || !r.data) { say(messageFor(r)); return; }
+    const t = r.data;
+    const list = $("#ib-msglist");
     const items = (t.messages || []).map(msgLine);
     if (older) {
-      // before the oldest shown, in their own order
-      const first = list.children[0] || null;
-      for (const it of items) list.insertBefore(it, first);
+      // each in its place, leaving out any a merge already shows
+      place(t.messages || []);
     } else {
       open = { with: t.with, as: t.as, linked: t.linked, oldest: null };
       list.replaceChildren(...items);
@@ -309,10 +316,8 @@ export function mount(doc = document, env = {}) {
       gone.replaceChildren(bdi(t.with), " takes no new messages: the name was let go, or the profile is hidden. The conversation stays here.");
       $("#ib-empty").hidden = items.length > 0;
       $("#ib-empty").replaceChildren("No messages with ", bdi(t.with), " yet. Say hello.");
-      if (!quiet) {
-        say("");
-        if (t.linked) $("#ib-text").focus(); else $("#ib-with").focus();
-      }
+      say("");
+      if (t.linked) $("#ib-text").focus(); else $("#ib-with").focus();
     }
     if (t.messages && t.messages.length) open.oldest = t.messages[0].id;
     $("#ib-older").hidden = !t.more;

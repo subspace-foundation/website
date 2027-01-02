@@ -736,3 +736,52 @@ test("news for a conversation the pilot has left is not shown in the one they op
   assert.equal($("#ib-with").textContent, "Vega");
   assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
 });
+
+test("an older page leaves out messages a late merge already shows", async () => {
+  let quiet, reopen;
+  let n = 0, q = 0;
+  const f = routes(base({
+    "GET /api/me/inbox": () => (n++ ? inbox({ conversations: [conv({ unread: 2 })] }) : inbox()),
+    "GET /api/me/messages?message=31": () => (q++ ? new Promise((r) => { reopen = r; }) : thread({ more: true })),
+    [RIGEL]: () => new Promise((r) => { quiet = r; }),
+    "GET /api/me/messages?with=Rigel&as=Nova&before=40": thread({ messages: [msg({ id: 20 }), theirs({ id: 31 }), msg({ id: 35 })], more: false }),
+  }));
+  const { $, win } = await openInbox(mount, f);
+  const line = () => Array.from($("#ib-convlist").children)[0].children[0];
+  await line().click();
+  await settle();
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await win.send("foundation:inbox", { messages: 2, latest: 12 });
+  await settle();
+  // the reopen was served later than the news read, with newer messages, but answers first
+  const reopening = line().click();
+  await settle();
+  reopen(thread({ messages: [theirs({ id: 40 }), theirs({ id: 41 })], more: true }));
+  await reopening;
+  await settle();
+  quiet(thread({ messages: [msg({ id: 30 }), theirs({ id: 31 }), msg({ id: 35 })] }));
+  await settle();
+  await $("#ib-older").click();
+  await settle();
+  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["20", "30", "31", "35", "40", "41"]);
+});
+
+test("a news read that is dropped or fails still brings the lists up to date", async () => {
+  let quiet;
+  const f = routes(base({
+    "POST /api/me/messages": [200, { message: 70, sent: msg({ id: 70, text: "yes" }) }],
+    [RIGEL]: () => new Promise((r) => { quiet = r; }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  const reads = () => keys(f).filter((k) => k === "GET /api/me/inbox").length;
+  $("#ib-text").value = "yes";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  const was = reads();
+  await $("#ib-new").click();
+  quiet([503, { error: { code: "internal", message: "" } }]);
+  await settle();
+  assert.equal(reads(), was + 1);
+});
