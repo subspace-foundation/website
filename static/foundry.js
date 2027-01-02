@@ -39,7 +39,7 @@ import { ownerFields } from "./zone-owner-features.js";
 import { modeHref } from "./armory.js";
 import { previewBox, previewQueue, standardTileset, fileWords, saveName, editorHref } from "./armory-files.js";
 import { kindOf, SHEETS, hasCard } from "./sheet-preview.js";
-import { isEditorMode, editorWords } from "./gamemode-armory.js";
+import { isEditorMode, editorWords, EDITOR_FEATURE } from "./gamemode-armory.js";
 import { iconCanvas, iconFrom } from "./sprites.js";
 
 export const FOUNDRY_PATH = "/foundry/";
@@ -980,6 +980,8 @@ export function mount(doc = document, env = {}) {
     // The filter: the features owners can add, by name.
     const modes = [...catalogue.values()].filter((e) => e.owner).sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
     for (const e of modes) { const o = el("option", "", e.name || e.id); o.value = e.id; pick.append(o); }
+    // and the modes made in the game mode editor: no bundle, so not in the catalogue (website#658)
+    if (!catalogue.has(EDITOR_FEATURE.id)) { const o = el("option", "", "Made in the game mode editor"); o.value = EDITOR_FEATURE.id; pick.append(o); }
     if (me.ok && me.data) {
       const a = me.data.account || me.data;
       signedIn = Array.isArray(a.names) ? a.names.map((n) => n && n.name).filter(Boolean) : [];
