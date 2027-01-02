@@ -457,7 +457,9 @@ export function mount(doc = document, env = {}) {
     if (r.status === 401) return signedOut();
     // A holder let go while it went: their open conversation is closed (not `here`), and what is
     // kept for it notes their message (`upto`), so it never opens for a next holder.
-    const here = sameConv(open, to);
+    // the same conversation still open: the same two names, and still showing the message it was
+    // written against (a next holder's, opened meanwhile, never does)
+    const here = sameConv(open, to) && (went.upto === 0 || shownIds().includes(went.upto));
     // what the conversation's box holds now: on the page, or kept while another is open
     const box = () => (here ? $("#ib-text").value : textOf(drafts, k));
     const where = { upto: went.upto, after: went.after };

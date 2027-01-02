@@ -653,13 +653,21 @@ const answer = (status, body) => ({ ok: status >= 200 && status < 300, status, h
 const posts = (f) => f.calls.filter((c) => c.key === "POST /api/me/friends").map((c) => c.body);
 const reads = (f) => f.calls.filter((c) => c.key === "GET /api/me/friends").length;
 
+const counts = { notes: 0, messages: 0, latest: 0, latest_message: 0, fresh: [] };
+const inboxReads = (f) => f.calls.filter((c) => c.key === "GET /api/me/inbox/count").length;
+
 /** Nova's page seen by `names`. `lists` answer GET /api/me/friends in turn (the last repeats; a
-    list, or [status, body]); `post` answers POST /api/me/friends from its body. */
-function fsite(names, lists, { post, p = profile() } = {}) {
+    list, or [status, body]); `post` answers POST /api/me/friends from its body; `inbox` answers
+    GET /api/me/inbox/count ([status, body]; the service has an inbox by default). */
+function fsite(names, lists, { post, p = profile(), inbox = [200, counts] } = {}) {
   let n = 0;
   const base = site(p, { names });
   const f = async (path, init = {}) => {
     const key = `${init.method || "GET"} ${path}`;
+    if (key === "GET /api/me/inbox/count") {
+      base.calls.push({ key, body: undefined });
+      return answer(...(typeof inbox === "function" ? inbox() : inbox));
+    }
     if (key === "GET /api/me/friends") {
       base.calls.push({ key, body: undefined });
       const out = lists[Math.min(n++, lists.length - 1)];
@@ -685,6 +693,7 @@ test("no Message or Add friend signed out, on your own page, or on a hidden prof
     assert.equal($("#pp-friend").hidden, true);
     assert.equal($("#pp-friend-as-wrap").hidden, true);
     assert.equal(reads(f), 0, "the friends list isn't read");
+    assert.equal(inboxReads(f), 0, "nor the inbox");
   }
 });
 
@@ -841,6 +850,7 @@ function gatedSite(names, first, p = profile()) {
   const base = site(p, { names });
   const f = async (path, init = {}) => {
     const key = `${init.method || "GET"} ${path}`;
+    if (key === "GET /api/me/inbox/count") return answer(200, counts);
     if (key === "GET /api/me/friends") {
       base.calls.push({ key, body: undefined });
       if (n++ === 0) return answer(200, first);
@@ -905,7 +915,7 @@ test("after an ask, keyboard focus moves to the answer", async () => {
   assert.equal($("#pp-friend-msg").getAttribute("tabindex"), "-1");
 });
 
-test("staff who show a hidden profile get its Add friend at once", async () => {
+test("staff who show a hidden profile get its Add friend and Message at once", async () => {
   const base = fsite(["Vega"], [flist()], { p: profile({ staff: true, hidden: true }) });
   const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
     ? answer(200, profile({ hidden: false }))
@@ -913,8 +923,39 @@ test("staff who show a hidden profile get its Add friend at once", async () => {
   g.calls = base.calls;
   const { $ } = await openPilot(mount, g, "?name=Nova");
   assert.equal($("#pp-friend").hidden, true);
+  assert.equal($("#pp-message").hidden, true);
+  assert.equal(inboxReads(base), 0, "not read while hidden");
   await $("#pp-mod-hide").click();
   await settle();
   assert.equal($("#pp-friend").hidden, false);
   assert.equal($("#pp-friend").textContent, "Add friend");
+  assert.equal($("#pp-message").hidden, false);
+});
+
+test("Message shows only once the service answers for the inbox, as the header's Inbox link", async () => {
+  for (const inbox of [[404, { error: { code: "not_found", message: "" } }], [500, { error: { code: "internal", message: "" } }]]) {
+    const f = fsite(["Vega"], [flist()], { inbox });
+    const { $ } = await openPilot(mount, f, "?name=Nova");
+    assert.equal(inboxReads(f), 1);
+    assert.equal($("#pp-message").hidden, true, `no inbox to lead to (${inbox[0]})`);
+    assert.equal($("#pp-friend").hidden, false, "Add friend goes by the friends list");
+  }
+  const g = fsite(["Vega"], [flist()], { inbox: [401, { error: { code: "not_signed_in", message: "" } }] });
+  const out = await openPilot(mount, g, "?name=Nova");
+  assert.equal(out.$("#pp-message").hidden, true);
+  assert.equal(out.$("#pp-friend").hidden, true, "a session that ended: signed out");
+  assert.match(out.$("#pp-friend-msg").textContent, /signed out/);
+});
+
+test("once the inbox answered, Message isn't read for again when staff show the profile", async () => {
+  const base = fsite(["Vega"], [flist()], { p: profile({ staff: true }) });
+  const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
+    ? answer(200, profile({ hidden: false }))
+    : base(path, init));
+  g.calls = base.calls;
+  const { $ } = await openPilot(mount, g, "?name=Nova");
+  await $("#pp-mod-clear").click();
+  await settle();
+  assert.equal(inboxReads(base), 1);
+  assert.equal($("#pp-message").hidden, false);
 });

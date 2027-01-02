@@ -1975,3 +1975,46 @@ test("a send refused while news comes in and the pilot is elsewhere puts its tex
   assert.equal($("#ib-text").value, "hello\nsomething else");
   assert.match($("#ib-msg").textContent, /^Not sent to Rigel\./);
 });
+
+test("a send refused while the pilot stays in a next holder's conversation is said only to the live region", async () => {
+  let answer;
+  const f = routes(base({
+    "GET /api/me/inbox": inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] }),
+    "GET /api/me/messages?with=Rigel&as=Nova": thread({ messages: [theirs({ id: 80, text: "new here" })] }),
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click(); // the Rigel the pilot knew
+  await settle();
+  $("#ib-text").value = "to the old Rigel";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  await $("#ib-new").click(); // the name changed hands: the next holder's conversation, and stays
+  $("#ib-to-name").value = "Rigel";
+  await $("#ib-to").fire("submit");
+  await settle();
+  $("#ib-text").value = "for the new Rigel";
+  answer([429, { error: { code: "message_limit", message: "Slow down." } }]);
+  await going;
+  await settle();
+  assert.equal($("#ib-text").value, "for the new Rigel", "nothing put in the next holder's box");
+  assert.equal($("#ib-msg").textContent, "", "not said under the next holder");
+  assert.match($("#ib-live").textContent, /^Not sent to Rigel\./);
+});
+
+test("a first message, sent from a conversation with nothing in it yet, shows there", async () => {
+  const f = routes(base({
+    "GET /api/me/messages?with=Vega&as=Nova": thread({ with: "Vega", messages: [] }),
+    "POST /api/me/messages": [200, { message: 90, sent: msg({ id: 90, to: "Vega", text: "hello Vega" }) }],
+  }));
+  const { $ } = await openInbox(mount, f);
+  await $("#ib-new").click();
+  $("#ib-to-name").value = "Vega";
+  await $("#ib-to").fire("submit");
+  await settle();
+  $("#ib-text").value = "hello Vega";
+  await $("#ib-compose").fire("submit");
+  await settle();
+  assert.equal($("#ib-text").value, "");
+  assert.ok(texts($("#ib-msglist")).some((t) => t.includes("hello Vega")));
+});

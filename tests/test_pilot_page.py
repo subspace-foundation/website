@@ -77,6 +77,7 @@ class PilotPage(unittest.TestCase):
         self.assertEqual(used(PROFILE_JS.read_text()), {
             "/api/profiles/{}", "/api/me", "/api/me/profile", "/api/admin/profiles/{}",
             "/api/foundry", "/api/foundry/{}/file", "/api/arenas", "/api/me/friends",
+            "/api/me/inbox/count",
         })
         self.assertIn("${profilePath()}/wall", PROFILE_JS.read_text())
         self.assertIn("${profilePath()}/avatar", PROFILE_JS.read_text())

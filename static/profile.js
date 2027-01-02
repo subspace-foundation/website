@@ -124,6 +124,7 @@ export function mount(doc = document, env = {}) {
   let friendRel = null; // which of the viewer's names are friends with, asked or were asked by this pilot; null: not read
   let friendBusy = false;
   let friendTicket = 0; // the latest friends read: an older answer, or one an ask overtook, is dropped
+  let inboxOk = false; // the site service answered for the viewer's inbox: Message leads somewhere
   let friendPicked = false; // the viewer chose the name in "As" themselves
   const profilePath = () => `/api/profiles/${encodeURIComponent(profile.name)}`;
   const isMe = (name) => myNames.some((n) => n.toLowerCase() === String(name).toLowerCase());
@@ -178,7 +179,9 @@ export function mount(doc = document, env = {}) {
 
   function renderButtons() {
     const b = $("#pp-message");
-    b.hidden = !toOthers();
+    // as the header's Inbox link: only once the service answers for the inbox, so it never leads
+    // to an inbox that can't be read
+    b.hidden = !toOthers() || !inboxOk;
     b.href = `/inbox/?to=${encodeURIComponent(profile.name)}`;
     renderFriend();
   }
@@ -234,6 +237,15 @@ export function mount(doc = document, env = {}) {
     a.href = signInHref(loc.href);
     note.replaceChildren("You are signed out. ", a, " to go on.");
     note.dataset.kind = "err";
+  }
+
+  /** Whether the viewer's inbox can be read (the header's own check): Message shows once it is. */
+  async function loadInbox() {
+    if (!toOthers() || inboxOk) return;
+    const r = await call("/api/me/inbox/count");
+    if (r.status === 401) return friendsSignedOut();
+    inboxOk = r.ok && !!r.data;
+    renderButtons();
   }
 
   async function loadFriends() {
@@ -447,8 +459,9 @@ export function mount(doc = document, env = {}) {
     profile = { ...r.data, mine: profile.mine, staff: profile.staff };
     say($("#pp-mod-msg"), change.clear_bio ? "Bio cleared." : profile.hidden ? "Profile hidden." : "Profile shown.", "ok");
     renderHead();
-    // shown again: its Add friend is read now (it wasn't while hidden)
+    // shown again: its Add friend and Message are read now (they weren't while hidden)
     if (friendRel === null) void loadFriends();
+    void loadInbox();
   }
 
   // ---- the wall ----------------------------------------------------------------------------------
@@ -657,7 +670,7 @@ export function mount(doc = document, env = {}) {
     $("#pp-page").hidden = false;
     renderAs();
     renderHead();
-    await Promise.all([loadWall(false), loadContribs(false), loadArenas(), loadFriends()]);
+    await Promise.all([loadWall(false), loadContribs(false), loadArenas(), loadFriends(), loadInbox()]);
   }
 
   function missing(why) {
