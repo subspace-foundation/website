@@ -9,6 +9,7 @@
    textContent: nothing pilots type is ever read as HTML. */
 
 import { api, PATHS } from "./account.js";
+import { pilotHref } from "./mentions.js";
 
 export const ROADMAP_PATH = "/roadmap/";
 export const API = "/api/board";
@@ -78,6 +79,17 @@ export function mount(doc, env = {}) {
     return n;
   }
 
+  /** A card's author, linked to their profile as Dare's features page links it (website#639), the
+      name in a <bdi>. A card keeps the name it was suggested under, so one the service marks
+      `author_linked: false` (that name has since changed hands) stays plain text, as a wall message's
+      author does on the profile page. */
+  function authorNode(c) {
+    const name = el("bdi", null, c.author);
+    const node = c.author && c.author_linked !== false ? el("a", { class: "author", href: pilotHref(c.author) }) : el("span", { class: "author" });
+    node.append(name);
+    return node;
+  }
+
   function say(node, text, kind) {
     node.textContent = text ?? "";
     if (kind === "bad") node.dataset.kind = "err";
@@ -143,7 +155,7 @@ export function mount(doc, env = {}) {
     if (c.note) li.append(el("p", { class: "note" }, c.note));
     if (c.merged?.length) li.append(el("p", { class: "dups" }, "Also asked as: " + c.merged.map((m) => `#${m.id} ${m.title}`).join("; ")));
     const by = el("p", { class: "by" }, "by ");
-    by.append(el("span", { class: "author" }, c.author), " · " + when(c.created));
+    by.append(authorNode(c), " · " + when(c.created));
     li.append(by);
 
     const foot = el("div", { class: "foot" });

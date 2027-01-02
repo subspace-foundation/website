@@ -32,6 +32,7 @@
    filtered view can be linked. A kept file says so in place of its keep button. */
 
 import { api, PATHS, dateWords } from "./account.js";
+import { pilotHref } from "./mentions.js";
 import { foundry, armoryMessage, REPORT_REASONS, REPORT_NOTE_CHARS } from "./armory-api.js";
 import { modePicture, modeSteps, modeSummary, fillFrom } from "./mode-wizard.js";
 import { ownerFields } from "./zone-owner-features.js";
@@ -266,6 +267,22 @@ export function mount(doc = document, env = {}) {
     if (text !== undefined) e.textContent = text;
     return e;
   };
+  /** Who made a shared item, linked to their profile as Dare's Foundry links it (website#639), the
+      name in a <bdi>. `made_by` is the Foundation pilot name the item was shared under. */
+  const pilotLink = (name) => {
+    const a = el("a", "fd-by");
+    a.href = pilotHref(name);
+    a.append(el("bdi", "", name));
+    return a;
+  };
+  /** A card's line, from sharedWords or fileWords (which start "Made by <name>"), with the name linked. */
+  const madeByLine = (text, name) => {
+    const p = el("p", "fd-meta");
+    const lead = `Made by ${name}`;
+    if (!name || !text.startsWith(lead)) p.textContent = text;
+    else p.append("Made by ", pilotLink(name), text.slice(lead.length));
+    return p;
+  };
   const say = (node, text, kind = "err") => {
     if (!node) return;
     node.textContent = text || "";
@@ -489,7 +506,7 @@ export function mount(doc = document, env = {}) {
     img.setAttribute("width", "96");
     img.setAttribute("height", "54");
     const words = el("div");
-    words.append(el("h3", "fd-name", item.name), el("p", "fd-meta", sharedWords(item, entry)));
+    words.append(el("h3", "fd-name", item.name), madeByLine(sharedWords(item, entry), item.made_by));
     top.append(img, words);
     li.append(top);
     const badges = el("p", "fd-badges");
@@ -593,7 +610,8 @@ export function mount(doc = document, env = {}) {
       art.append(graphicArt(item, li));
       const words = el("div", "fd-body");
       const meta = el("p", "fd-meta");
-      meta.append(el("span", "fd-kind", sheetLabel(item.sheet)), ` · by ${item.made_by}`);
+      meta.append(el("span", "fd-kind", sheetLabel(item.sheet)));
+      if (item.made_by) meta.append(" · by ", pilotLink(item.made_by));
       if (item.shared_at) meta.append(` · shared ${dateWords(item.shared_at)}`);
       words.append(el("h3", "fd-name", item.name), meta);
       li.append(art, words);
@@ -601,7 +619,7 @@ export function mount(doc = document, env = {}) {
       const top = el("div", "fd-top");
       const pv = previewBox(doc, item, () => client.fileBytes(item.fid), { queue, tileset, decodePng: env.decodePng });
       const words = el("div");
-      words.append(el("h3", "fd-name", item.name), el("p", "fd-meta", fileWords(item, { shared: true })));
+      words.append(el("h3", "fd-name", item.name), madeByLine(fileWords(item, { shared: true }), item.made_by));
       top.append(pv, words);
       li.append(top);
     }

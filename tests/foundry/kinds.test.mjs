@@ -286,6 +286,9 @@ test("a graphic's card names its sheet and who made it, and draws its first fram
   const p = await open([GFX("b1", "bombs")], { search: "?group=weapons" });
   const card = p.root.querySelector("#fd-list").children[0];
   assert.match(card.querySelector(".fd-meta").textContent, /^Bombs · by Lyra · shared \d+ \w+ 2026$/);
+  const by = card.querySelector(".fd-by");
+  assert.equal(by.href, "/pilot/?name=Lyra", "who made it links to their profile (website#639)");
+  assert.equal(by.children[0].tagName, "BDI");
   assert.equal(card.querySelector(".fd-kind")._text, "Bombs");
   const icon = card.querySelector(".fd-zoomer").children[0];
   assert.equal(icon.getAttribute("aria-label"), "Bombs: G b1");
