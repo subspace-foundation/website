@@ -275,3 +275,14 @@ test("a page open while another pilot signs in starts over for them", async () =
   await s.k.check();
   assert.equal(s.toasts().length, 1, "Star's next note");
 });
+
+test("a pilot reader that fails keeps the pilot it had", async () => {
+  let fail = false;
+  const s = await start({ [FIRST]: count({ latest: 10 }), "GET /api/me/inbox/count?after=10": count({ latest: 10 }) },
+    { who: () => { if (fail) throw new Error("storage"); return "Nova"; } });
+  fail = true;
+  await s.k.check();
+  assert.equal(s.f.calls.at(-1).key, "GET /api/me/inbox/count?after=10");
+  await s.k.check();
+  assert.equal(s.f.calls.length, 3, "checks go on");
+});

@@ -86,8 +86,8 @@ export function mount(doc = document, env = {}) {
   let open = null;
   let openTicket = 0;
   /** Conversation reads the pilot asked for that have not answered yet. */
-  let opening = 0;
-  let quietWanted = false;
+  // messages added to the open conversation by a send or the header's news, so far
+  let merges = 0;
   let loadTicket = 0;
   let sending = false;
   let reading = false;
@@ -177,6 +177,7 @@ export function mount(doc = document, env = {}) {
     b.type = "button";
     b.dataset.id = String(c.id);
     b.dataset.key = pairKey(c);
+    b.dataset.id = String(c.id);
     if (isOpen) b.setAttribute("aria-current", "true");
     const top = el("span", "ib-conv-top");
     const who = el("b", "ib-conv-with");
@@ -204,6 +205,7 @@ export function mount(doc = document, env = {}) {
     const had = doc.activeElement;
     const inList = (id) => !!had && isIn(had, $(id));
     const convFocus = inList("#ib-convlist") ? had.dataset && had.dataset.key : null;
+    const convId = convFocus ? had.dataset.id : null;
     const noteFocus = inList("#ib-notelist") ? had.getAttribute && had.getAttribute("href") : null;
     const lines = (list, cls) => Array.from($(list).querySelectorAll(cls));
     const place = convFocus ? lines("#ib-convlist", ".ib-conv").indexOf(had)
@@ -216,7 +218,8 @@ export function mount(doc = document, env = {}) {
     $("#ib-convnone").hidden = data.conversations.length > 0;
     if (!convFocus && !noteFocus) return;
     const now = convFocus ? lines("#ib-convlist", ".ib-conv") : lines("#ib-notelist", ".ib-note-link");
-    const again = now.find((x) => (convFocus ? x.dataset.key === convFocus : x.getAttribute("href") === noteFocus))
+    const again = (convFocus && now.find((x) => x.dataset.key === convFocus && x.dataset.id === convId))
+      || now.find((x) => (convFocus ? x.dataset.key === convFocus : x.getAttribute("href") === noteFocus))
       || now[Math.min(Math.max(place, 0), now.length - 1)]
       || $(convFocus ? "#ib-tab-messages" : "#ib-tab-notes");
     again.focus();
@@ -253,6 +256,7 @@ export function mount(doc = document, env = {}) {
     const shown = new Set(Array.from(list.children).map((li) => li.dataset.id));
     const added = messages.filter((m) => !shown.has(String(m.id)));
     if (!added.length) return added;
+    merges++;
     // follows the end only for a pilot who was reading it
     const atEnd = !(list.scrollHeight > list.scrollTop + list.clientHeight + 40);
     for (const m of added) {
@@ -265,26 +269,14 @@ export function mount(doc = document, env = {}) {
   }
 
   /** Shows the conversation `by` (see threadPath); `older` adds the page before the oldest shown.
-      `quiet`, for the header's news, adds only what is new to the open one; it gives way to
-      anything the pilot asked for, and runs once older messages have come. (Opening a
-      conversation, which changes `open`, always takes a new ticket, so a quiet read that
-      finishes late is dropped.) */
+      `quiet`, for the header's news and after a send, adds only what is new to the open one,
+      each in its place: it takes no ticket, so it never cancels what the pilot asked for, and it
+      is kept whenever the same conversation is still open, whatever finished first. */
   async function openThread(by, { older = false, quiet = false } = {}) {
-    if (quiet && opening) { quietWanted = true; return; }
-    const mine = ++openTicket;
-    if (!quiet) opening++;
+    const mine = quiet ? null : ++openTicket;
+    const was = open, before = merges;
     const r = await call(threadPath(by, older ? open && open.oldest : null));
-    if (!quiet) opening--;
-    if (mine !== openTicket) {
-      if (quiet) quietWanted = true;
-      return;
-    }
-    if (!quiet) {
-      // a conversation read whole has what a quiet read would bring; older messages don't
-      const again = older && quietWanted && !opening && open && open.linked;
-      quietWanted = false;
-      if (again) void openThread({ with: open.with, as: open.as }, { quiet: true });
-    }
+    if (quiet ? !sameConv(open, was) : mine !== openTicket) return;
     if (r.status === 401) return signedOut();
     if (!r.ok || !r.data) { if (!quiet) say(messageFor(r)); return; }
     const t = r.data;
@@ -325,6 +317,11 @@ export function mount(doc = document, env = {}) {
     if (t.messages && t.messages.length) open.oldest = t.messages[0].id;
     $("#ib-older").hidden = !t.more;
     if (!older) list.scrollTop = list.scrollHeight || 0;
+    // a send or news merged while this read was on its way may be older than it: read again
+    if (!older && merges !== before && open.linked) {
+      void openThread({ with: open.with, as: open.as }, { quiet: true });
+      return;
+    }
     // its messages are read now
     void refresh().then(tell);
   }

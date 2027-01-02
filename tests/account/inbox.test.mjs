@@ -421,7 +421,7 @@ test("the header's news never overrides a conversation the pilot just opened", a
   await win.send("foundation:inbox", { messages: 1, latest: 12 });
   await win.send("foundation:inbox", { messages: 2, latest: 12 });
   await settle();
-  assert.ok(!keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"), "waits while the pilot's own read runs");
+  assert.ok(keys(f).includes("GET /api/me/messages?with=Rigel&as=Nova"), "read at once, cancelling nothing");
   late(thread({ with: "Vega", messages: [msg({ id: 50, text: "from Vega" })] }));
   await opening;
   await settle();
@@ -554,7 +554,7 @@ test("reopening the conversation while a message goes shows it once", async () =
   assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["30", "31", "70"]);
 });
 
-test("news that comes while older messages load is added once they have come", async () => {
+test("news that comes while older messages load is added, and the older page above", async () => {
   let older;
   let n = 0;
   const f = routes(base({
@@ -571,38 +571,38 @@ test("news that comes while older messages load is added once they have come", a
   await win.send("foundation:inbox", { messages: 1, latest: 12 });
   await win.send("foundation:inbox", { messages: 2, latest: 12 });
   await settle();
-  assert.ok(!keys(f).includes(RIGEL), "not while older messages load");
   older(thread({ messages: [msg({ id: 20, text: "old" })], more: false }));
   await loading;
   await settle();
   assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["20", "30", "31", "80"]);
 });
 
-test("news whose read is overtaken by older messages is read again after them", async () => {
-  let quiet, older;
-  let n = 0, q = 0;
-  const f = routes(base({
-    "GET /api/me/inbox": () => (n++ ? inbox({ conversations: [conv({ unread: 2 })] }) : inbox()),
-    "GET /api/me/messages?message=31": thread({ more: true }),
-    "GET /api/me/messages?with=Rigel&as=Nova&before=30": () => new Promise((r) => { older = r; }),
-    [RIGEL]: () => (q++ ? thread({ messages: [theirs({ id: 80, text: "new" })] }) : new Promise((r) => { quiet = r; })),
-  }));
-  const { $, win } = await openInbox(mount, f);
-  await Array.from($("#ib-convlist").children)[0].children[0].click();
-  await settle();
-  await win.send("foundation:inbox", { messages: 1, latest: 12 });
-  await win.send("foundation:inbox", { messages: 2, latest: 12 });
-  await settle();
-  const loading = $("#ib-older").click();
-  await settle();
-  quiet(thread({ messages: [theirs({ id: 80, text: "new" })] }));
-  await settle();
-  older(thread({ messages: [msg({ id: 20, text: "old" })], more: false }));
-  await loading;
-  await settle();
-  assert.equal(q, 2, "read again");
-  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["20", "30", "31", "80"]);
-});
+for (const quietFirst of [true, false]) {
+  test(`news read while older messages load is kept (${quietFirst ? "news" : "older"} answers first)`, async () => {
+    let quiet, older;
+    let n = 0;
+    const f = routes(base({
+      "GET /api/me/inbox": () => (n++ ? inbox({ conversations: [conv({ unread: 2 })] }) : inbox()),
+      "GET /api/me/messages?message=31": thread({ more: true }),
+      "GET /api/me/messages?with=Rigel&as=Nova&before=30": () => new Promise((r) => { older = r; }),
+      [RIGEL]: () => new Promise((r) => { quiet = r; }),
+    }));
+    const { $, win } = await openInbox(mount, f);
+    await Array.from($("#ib-convlist").children)[0].children[0].click();
+    await settle();
+    await win.send("foundation:inbox", { messages: 1, latest: 12 });
+    await win.send("foundation:inbox", { messages: 2, latest: 12 });
+    await settle();
+    const loading = $("#ib-older").click();
+    await settle();
+    const news = () => quiet(thread({ messages: [theirs({ id: 80, text: "new" })] }));
+    const page = () => older(thread({ messages: [msg({ id: 20, text: "old" })], more: false }));
+    if (quietFirst) { news(); await settle(); page(); } else { page(); await settle(); news(); }
+    await loading;
+    await settle();
+    assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["20", "30", "31", "80"]);
+  });
+}
 
 test("a pilot reading further up keeps their place when news comes", async () => {
   let n = 0;
@@ -645,4 +645,94 @@ test("a focused line that goes leaves the focus in its place", async () => {
   assert.ok(doc.activeElement === line(1), "Vega, though no longer linked and moved down");
   await page.refresh();
   assert.ok(doc.activeElement === $("#ib-tab-messages"), "an empty list: the tab");
+});
+
+test("a reopen read before the pilot's message was stored doesn't lose it", async () => {
+  let answer, reopen;
+  let q = 0;
+  const f = routes(base({
+    "POST /api/me/messages": () => new Promise((r) => { answer = r; }),
+    "GET /api/me/messages?message=31": () => (q++ ? new Promise((r) => { reopen = r; }) : thread()),
+    [RIGEL]: thread({ messages: [msg(), theirs({ id: 31, text: "See you" }), msg({ id: 70, text: "yes" })] }),
+  }));
+  const { $ } = await openInbox(mount, f);
+  const line = () => Array.from($("#ib-convlist").children)[0].children[0];
+  await line().click();
+  await settle();
+  $("#ib-text").value = "yes";
+  const going = $("#ib-compose").fire("submit");
+  await settle();
+  const reopening = line().click();
+  await settle();
+  answer([200, { message: 70, sent: msg({ id: 70, text: "yes" }) }]);
+  await going;
+  await settle();
+  reopen(thread());
+  await reopening;
+  await settle();
+  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["30", "31", "70"]);
+});
+
+test("news for the open conversation comes though a click on another fails", async () => {
+  let n = 0;
+  const f = routes(base({
+    "GET /api/me/inbox": () => (n++ ? inbox({ conversations: [conv({ unread: 2 }), conv({ id: 50, with: "Vega" })] })
+      : inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] })),
+    "GET /api/me/messages?message=50": [503, { error: { code: "internal", message: "" } }],
+    [RIGEL]: thread({ messages: [theirs({ id: 80, text: "new" })] }),
+  }));
+  const { $, win } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  const failing = Array.from($("#ib-convlist").children)[1].children[0].click();
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await win.send("foundation:inbox", { messages: 2, latest: 12 });
+  await failing;
+  await settle();
+  assert.equal($("#ib-with").textContent, "Rigel");
+  assert.deepEqual(Array.from($("#ib-msglist").children).map((li) => li.dataset.id), ["30", "31", "80"]);
+});
+
+test("of two conversations with the same pilot, the focused one keeps the focus", async () => {
+  const f = routes(base({ "GET /api/me/inbox": inbox({ conversations: [conv({ id: 60 }), conv({ id: 20, linked: false })] }) }));
+  const { $, doc, page } = await openInbox(mount, f);
+  Array.from($("#ib-convlist").children)[1].children[0].focus();
+  await page.refresh();
+  assert.ok(doc.activeElement === Array.from($("#ib-convlist").children)[1].children[0]);
+});
+
+test("a focused note that goes leaves the focus in its place, or on the tab", async () => {
+  let n = 0;
+  const lists = [[note({ id: 12 }), note({ id: 11 }), note({ id: 10 })], [note({ id: 12 }), note({ id: 10 })], []];
+  const f = routes(base({ "GET /api/me/inbox": () => inbox({ notes: lists[Math.min(n++, 2)] }) }));
+  const { $, doc, page } = await openInbox(mount, f);
+  const link = (i) => Array.from($("#ib-notelist").children)[i].children[0];
+  link(1).focus();
+  await page.refresh();
+  assert.ok(doc.activeElement === link(1), "note 10, now where 11 was");
+  await page.refresh();
+  assert.ok(doc.activeElement === $("#ib-tab-notes"));
+});
+
+test("news for a conversation the pilot has left is not shown in the one they opened", async () => {
+  let quiet;
+  let n = 0;
+  const f = routes(base({
+    "GET /api/me/inbox": () => (n++ ? inbox({ conversations: [conv({ unread: 2 }), conv({ id: 50, with: "Vega" })] })
+      : inbox({ conversations: [conv(), conv({ id: 50, with: "Vega" })] })),
+    "GET /api/me/messages?message=50": thread({ with: "Vega", messages: [msg({ id: 50, text: "from Vega" })] }),
+    [RIGEL]: () => new Promise((r) => { quiet = r; }),
+  }));
+  const { $, win } = await openInbox(mount, f);
+  await Array.from($("#ib-convlist").children)[0].children[0].click();
+  await settle();
+  await win.send("foundation:inbox", { messages: 1, latest: 12 });
+  await win.send("foundation:inbox", { messages: 2, latest: 12 });
+  await settle();
+  await Array.from($("#ib-convlist").children)[1].children[0].click();
+  await settle();
+  quiet(thread({ messages: [theirs({ id: 80, text: "new" })] }));
+  await settle();
+  assert.equal($("#ib-with").textContent, "Vega");
+  assert.deepEqual(texts($("#ib-msglist")), ["from Vega2 h ago"]);
 });

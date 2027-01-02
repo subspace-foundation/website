@@ -48,7 +48,9 @@ export function mount(doc = document, env = {}) {
   const later = env.setTimeout || ((f, ms) => setTimeout(f, ms));
   const every = env.setInterval || ((f, ms) => setInterval(f, ms));
   // who is signed in as far as this browser knows; read again at each check
-  const whoNow = typeof env.who === "function" ? env.who : () => env.who || "";
+  const whoNow = typeof env.who === "function"
+    ? () => { try { return env.who() || ""; } catch { return who; } }
+    : () => env.who || "";
   let who = whoNow();
   const el = (tag, cls, text) => {
     const e = doc.createElement(tag);
