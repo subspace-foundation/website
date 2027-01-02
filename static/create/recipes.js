@@ -1907,6 +1907,7 @@ export const PLAYER_SETTINGS = {
   styles: () => [],
   sample: "",
   blurb: "Lets players hide a HUD part, or change the colour of its words, in the client's settings for the pack. Each choice is a setting on the Look tab.",
+  rebuilt: "The settings and the Shown while and Colour fields that use them are made again from these answers, so finish here before changing them by hand.",
   steps: [
     { id: "parts", title: "What they change", help: "The design's HUD parts that players can move. Hiding one hides all of it; a colour takes over the colour of its words. Players already move and resize each part in the client's layout editor." },
     { id: "names", title: "What they're called", help: "What the client's settings for the pack call each one. A setting of yours that the recipe uses keeps its own name." },

@@ -203,7 +203,7 @@ test("in the panel a row the author changed on the Look tab stays, and an answer
   assert.equal(el(t.ed.design, "timer-text").opts.color, "#ffd040");
   t.rows.now[0].name = "Timer shown";
   await t.p.settled();
-  const name = "Name of the setting: Hides timer";
+  const name = "Name of the setting: Shows or hides timer";
   assert.ok(t.host.labelled(name) === null, "still on the first step");
   t.host.all().find((x) => x.tagName === "BUTTON" && x.textContent.trim() === "Next").click();
   const input = t.host.labelled(name);
@@ -227,7 +227,7 @@ test("in the panel the names step names each new setting, and a setting of the a
   await next().click();
   assert.equal(title(), "2. What they're called");
   assert.match(t.host.textContent, /Your setting show_timer, used as it is: rename it on the Look tab\./);
-  const name = t.host.labelled("Name of the setting: timer's colour (#FFD040)");
+  const name = t.host.labelled("Name of the setting: Colour of timer's words (#FFD040)");
   assert.equal(name.value, "Timer colour");
   assert.equal(name.maxLength, SETTING_NAME.max);
   assert.match(t.host.textContent, /Its key is timer_colour\./);
@@ -251,6 +251,8 @@ test("in the panel the names step names each new setting, and a setting of the a
   assert.match(t.host.textContent, /The zone sets them for every arena/);
   await next().click();
   assert.match(t.host.textContent, /Turn on the live client to try them here/);
+  assert.match(t.host.textContent, /The settings and the Shown while and Colour fields that use them are made again from these answers/);
+  assert.doesNotMatch(t.host.textContent, /parts are rebuilt/);
 });
 
 test("in the panel a design with no HUD part players can move says how to make one", async () => {

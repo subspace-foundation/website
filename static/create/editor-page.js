@@ -487,6 +487,13 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
   // A recipe's steps show in the inspector's place, beside the stage; each answer changes the design,
   // which is saved (and run on the live stage) like any other change.
 
+  // The look's settings changed other than on the Look tab: everything that shows them, drawn again.
+  function lookShown() {
+    renderLayers();
+    if (tab === "look") lookView.render();
+    if (mode === "live" && session) tryLook.render();
+  }
+
   function startRecipe(r) {
     const putFiles = (list) => {
       const paths = new Set(list.map((f) => f.path));
@@ -513,10 +520,11 @@ export function createEditorPage({ $, el, store, onBack, onSaved }) {
         renderLayers();
       },
       fonts: () => imagesIn(session.files).filter((i) => gridFont(i.width, i.height).ok),
-      // A settings recipe's rows go in and out as the Look tab's own changes do; Layers' badges follow.
+      // A settings recipe's rows go in and out as the Look tab's own changes do (Undo may come from
+      // the Look tab); Layers' badges and the stage's Try strip follow.
       lookRows: () => lookView.tables(),
-      putSettings: (rows) => { lookView.changeSettings({ add: rows }); renderLayers(); },
-      dropSettings: (keys) => { lookView.changeSettings({ drop: keys }); renderLayers(); },
+      putSettings: (rows) => { lookView.changeSettings({ add: rows }); lookShown(); },
+      dropSettings: (keys) => { lookView.changeSettings({ drop: keys }); lookShown(); },
       fileBytes: (path) => session.files.find((f) => f.path === path)?.data,
       sounds: () => session.files.map((f) => f.path).filter((p) => isSound(p) || isOgg(p)),
       addSounds: (list) => addSounds(list),

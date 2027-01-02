@@ -1131,7 +1131,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       const { keys } = settingKeys(ed().design, answers, ours(), look?.settings ?? []);
       return settingWants(ed().design, answers, ours()).map((w) => {
         const k = keys.get(w.id);
-        const what = w.type === "bool" ? `Hides ${w.part}` : `${w.part}'s colour${w.colour ? ` (${w.colour})` : ""}`;
+        const what = w.type === "bool" ? `Shows or hides ${w.part}` : `Colour of ${w.part}'s words (${w.colour})`;
         if (k.reused) return field(what, el("span", { textContent: `“${k.name}”` }), `Your setting ${k.key}, used as it is: rename it on the Look tab.`);
         return field(what, input({ type: "text", maxLength: SETTING_NAME.max, value: settingName(answers, w), "aria-label": `Name of the setting: ${what}` },
           (v) => set("names", { ...answers.names, [w.id]: v })), `Its key is ${k.key}. ${SETTING_NAME.min} to ${SETTING_NAME.max} characters.`);
@@ -1283,7 +1283,7 @@ export function createRecipePanel({ el, host, recipe, ed, putFiles, dropFiles, f
       ...((splitShown = splitOn()) ? [el("p", { class: "c2-note", textContent: splitRules
         ? (splitSaid = splitNote())
         : `${split} was changed by hand, so it's yours now: these answers make a new ${recipe.noun} beside it. Delete one in the Design tab if you don't want both.` })] : []),
-      el("p", { class: "c2-note", textContent: `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
+      el("p", { class: "c2-note", textContent: recipe.rebuilt ?? `The ${recipe.noun}'s parts are rebuilt from these answers, so finish here before changing them by hand. A part of it you delete comes back with the next answer.` }),
     );
     refresh();
   }
