@@ -21,7 +21,13 @@
         </div>
         <p class="pp-bio" id="pp-bio" dir="auto" hidden></p>
         <p class="notice pp-hidden" id="pp-hidden" hidden>The site's staff have hidden this profile. Only you and the staff can see it.</p>
-        <div class="acts"><button class="btn btn-secondary btn-sm" type="button" id="pp-edit-open" hidden>Edit profile</button></div>
+        <div class="acts pp-acts">
+          <button class="btn btn-secondary btn-sm" type="button" id="pp-edit-open" hidden>Edit profile</button>
+          <a class="btn btn-primary btn-sm" id="pp-message" href="/inbox/" hidden>Message</a>
+          <span class="pp-as pp-friend-as" id="pp-friend-as-wrap" hidden><label for="pp-friend-as">Ask as</label> <span class="select-wrap"><select class="select" id="pp-friend-as"></select></span></span>
+          <button class="btn btn-secondary btn-sm" type="button" id="pp-friend" hidden>Add friend</button>
+        </div>
+        <p class="formmsg pp-friend-msg" id="pp-friend-msg" role="status" tabindex="-1"></p>
       </section>
 
       <section class="set-sec pp-mod" id="pp-mod" aria-labelledby="pp-mod-h" hidden>

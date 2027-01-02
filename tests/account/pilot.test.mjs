@@ -641,3 +641,321 @@ test("tile files are read a few at a time, as the Foundry reads its previews", a
   assert.equal(reads, 7, "every tile's file is read");
   assert.equal(most, 3, "never more than three at once");
 });
+
+// ---- Message and Add friend (website#650) --------------------------------------------------------
+const flist = ({ friends = [], incoming = [], outgoing = [] } = {}) => ({
+  friends: friends.map(([name, as]) => ({ name, as, since: SINCE, online: null, zone: null, arena: null })),
+  incoming: incoming.map(([name, as]) => ({ name, as, since: SINCE })),
+  outgoing: outgoing.map(([name, as]) => ({ name, as, since: SINCE })),
+  max: { friends: 200, waiting: 25 },
+});
+const answer = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body });
+const posts = (f) => f.calls.filter((c) => c.key === "POST /api/me/friends").map((c) => c.body);
+const reads = (f) => f.calls.filter((c) => c.key === "GET /api/me/friends").length;
+
+const counts = { notes: 0, messages: 0, latest: 0, latest_message: 0, fresh: [] };
+const inboxReads = (f) => f.calls.filter((c) => c.key === "GET /api/me/inbox/count").length;
+
+/** Nova's page seen by `names`. `lists` answer GET /api/me/friends in turn (the last repeats; a
+    list, or [status, body]); `post` answers POST /api/me/friends from its body; `inbox` answers
+    GET /api/me/inbox/count ([status, body]; the service has an inbox by default). */
+function fsite(names, lists, { post, p = profile(), inbox = [200, counts] } = {}) {
+  let n = 0;
+  const base = site(p, { names });
+  const f = async (path, init = {}) => {
+    const key = `${init.method || "GET"} ${path}`;
+    if (key === "GET /api/me/inbox/count") {
+      base.calls.push({ key, body: undefined });
+      return answer(...(typeof inbox === "function" ? inbox() : inbox));
+    }
+    if (key === "GET /api/me/friends") {
+      base.calls.push({ key, body: undefined });
+      const out = lists[Math.min(n++, lists.length - 1)];
+      return Array.isArray(out) ? answer(...out) : answer(200, out);
+    }
+    if (key === "POST /api/me/friends" && post) {
+      const body = JSON.parse(init.body);
+      base.calls.push({ key, body });
+      return answer(...post(body));
+    }
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  return f;
+}
+
+test("no Message or Add friend signed out, on your own page, or on a hidden profile; nothing read", async () => {
+  for (const [names, p] of [[[], profile()], [["Nova"], profile({ mine: true })], [["Vega", "nova"], profile()],
+    [["Vega"], profile({ hidden: true, staff: true })]]) {
+    const f = fsite(names, [flist()], { p });
+    const { $ } = await openPilot(mount, f, "?name=Nova");
+    assert.equal($("#pp-message").hidden, true, JSON.stringify(names));
+    assert.equal($("#pp-friend").hidden, true);
+    assert.equal($("#pp-friend-as-wrap").hidden, true);
+    assert.equal(reads(f), 0, "the friends list isn't read");
+    assert.equal(inboxReads(f), 0, "nor the inbox");
+  }
+});
+
+test("Message opens the inbox's new-message form with the pilot's name in", async () => {
+  const f = fsite(["Vega"], [flist()], { p: profile({ name: "Nova Prime" }) });
+  const { $ } = await openPilot(mount, f, "?name=Nova%20Prime");
+  assert.equal($("#pp-message").hidden, false);
+  assert.equal($("#pp-message").tagName, "A");
+  assert.equal($("#pp-message").href, "/inbox/?to=Nova%20Prime");
+});
+
+test("Add friend says where things stand, for one name", async () => {
+  const cases = [
+    [flist(), "Add friend", false],
+    [flist({ outgoing: [["Nova", "Vega"]] }), "Asked", true],
+    [flist({ friends: [["nova", "Vega"]] }), "Friends \u2713", true],
+    [flist({ incoming: [["Nova", "Vega"]] }), "Accept friend", false],
+    [flist({ friends: [["Lyra", "Vega"]], outgoing: [["Rigel", "Vega"]] }), "Add friend", false],
+  ];
+  for (const [list, words, disabled] of cases) {
+    const { $ } = await openPilot(mount, fsite(["Vega"], [list]), "?name=Nova");
+    assert.equal($("#pp-friend").hidden, false);
+    assert.equal($("#pp-friend").textContent, words);
+    assert.equal($("#pp-friend").disabled, disabled, words);
+    assert.equal($("#pp-friend-as-wrap").hidden, true, "one name: nothing to choose");
+  }
+});
+
+test("asking sends the one name as `as` and shows the service's answer and list", async () => {
+  const f = fsite(["Vega"], [flist()], {
+    post: (b) => [200, { message: "Asked Nova to be friends.", state: "asked", name: "Nova", as: b.as, list: flist({ outgoing: [["Nova", "Vega"]] }) }],
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [{ name: "Nova", as: "Vega" }]);
+  assert.equal($("#pp-friend-msg").textContent, "Asked Nova to be friends.");
+  assert.equal($("#pp-friend-msg").dataset.kind, "ok");
+  assert.equal($("#pp-friend").textContent, "Asked");
+  assert.equal($("#pp-friend").disabled, true);
+  assert.equal(reads(f), 1, "the answer's list is used, not read again");
+});
+
+test("accepting answers as the name they asked, and an answer with no list is read again", async () => {
+  const f = fsite(["Vega", "Star"], [flist({ incoming: [["Nova", "Star"]] }), flist({ friends: [["Nova", "Star"]] })], {
+    post: () => [200, { message: "You and Nova are friends now.", state: "friends" }],
+  });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-friend-as-wrap").hidden, false);
+  assert.equal($("#pp-friend-as").value, "Star", "starts on the name they asked");
+  assert.equal($("#pp-friend").textContent, "Accept friend");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [{ name: "Nova", as: "Star" }]);
+  assert.equal($("#pp-friend").textContent, "Friends \u2713");
+  assert.equal(reads(f), 2);
+});
+
+test("with two names the viewer chooses which asks; the service never picks", async () => {
+  const f = fsite(["Vega", "Star"], [flist({ friends: [["Nova", "Vega"]] })], {
+    post: (b) => [200, { message: "Asked.", state: "asked", list: flist({ friends: [["Nova", "Vega"]], outgoing: [["Nova", b.as]] }) }],
+  });
+  const { $, doc } = await openPilot(mount, f, "?name=Nova");
+  const options = $("#pp-friend-as").children.map((o) => [o.value, o.textContent]);
+  assert.deepEqual(options, [["", "Choose a name"], ["Vega", "Vega"], ["Star", "Star"]]);
+  assert.equal($("#pp-friend-as").value, "Vega", "starts on the name already a friend");
+  assert.equal($("#pp-friend").textContent, "Friends \u2713");
+  $("#pp-friend-as").value = "";
+  await $("#pp-friend-as").fire("change");
+  assert.equal($("#pp-friend").textContent, "Add friend");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [], "nothing sent without a name");
+  assert.equal($("#pp-friend-msg").textContent, "Choose which of your names asks, then ask again.");
+  assert.equal(doc.activeElement, $("#pp-friend-as"));
+  $("#pp-friend-as").value = "Star";
+  await $("#pp-friend-as").fire("change");
+  assert.equal($("#pp-friend-msg").textContent, "", "choosing clears the prompt");
+  await $("#pp-friend").click();
+  await settle();
+  assert.deepEqual(posts(f), [{ name: "Nova", as: "Star" }]);
+  assert.equal($("#pp-friend").textContent, "Asked");
+  assert.equal($("#pp-friend-as").value, "Star", "the viewer's choice stays");
+});
+
+test("asked by two of the viewer's names: the viewer chooses which answers", async () => {
+  const f = fsite(["Vega", "Star"], [flist({ incoming: [["Nova", "Star"], ["Nova", "Vega"]] })]);
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-friend-as").value, "");
+  assert.equal($("#pp-friend").textContent, "Add friend");
+  $("#pp-friend-as").value = "Vega";
+  await $("#pp-friend-as").fire("change");
+  assert.equal($("#pp-friend").textContent, "Accept friend");
+});
+
+test("a refusal shows the service's words and reads the list again; signed out shows sign-in", async () => {
+  const limit = { error: { code: "request_limit", message: "You have 25 requests waiting for an answer." } };
+  const f = fsite(["Vega"], [flist(), flist()], { post: () => [409, limit] });
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  await $("#pp-friend").click();
+  await settle();
+  assert.equal($("#pp-friend-msg").textContent, "You have 25 requests waiting for an answer.");
+  assert.equal($("#pp-friend-msg").dataset.kind, "err");
+  assert.equal($("#pp-friend").disabled, false);
+  assert.equal(reads(f), 2);
+  // a read after it that fails keeps the button as it was
+  const h = fsite(["Vega"], [flist(), [500, { error: { code: "internal", message: "" } }]], { post: () => [409, limit] });
+  const kept = await openPilot(mount, h, "?name=Nova");
+  await kept.$("#pp-friend").click();
+  await settle();
+  assert.equal(kept.$("#pp-friend").hidden, false);
+  assert.equal(kept.$("#pp-friend").textContent, "Add friend");
+
+  const g = fsite(["Vega"], [flist()], { post: () => [401, { error: { code: "not_signed_in", message: "" } }] });
+  const out = await openPilot(mount, g, "?name=Nova");
+  await out.$("#pp-friend").click();
+  await settle();
+  assert.equal(out.$("#pp-friend").hidden, true);
+  assert.equal(out.$("#pp-message").hidden, true);
+  assert.equal(out.$("#pp-friend-msg").textContent, "You are signed out. Sign in to go on.");
+  assert.match(out.$("#pp-friend-msg").querySelector("a").href, /sign-in/);
+});
+
+test("a friends list that can't be read hides Add friend and keeps Message", async () => {
+  const f = fsite(["Vega"], [[500, { error: { code: "internal", message: "" } }]]);
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  assert.equal($("#pp-friend").hidden, true);
+  assert.equal($("#pp-message").hidden, false);
+  const g = fsite(["Vega"], [[401, { error: { code: "not_signed_in", message: "" } }]]);
+  const out = await openPilot(mount, g, "?name=Nova");
+  assert.equal(out.$("#pp-message").hidden, true, "a session that ended: signed out");
+  assert.match(out.$("#pp-friend-msg").textContent, /signed out/);
+});
+
+test("hiding the profile takes the buttons away", async () => {
+  const base = fsite(["Vega"], [flist()], { p: profile({ staff: true }) });
+  const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
+    ? answer(200, profile({ hidden: true }))
+    : base(path, init));
+  g.calls = base.calls;
+  const { $ } = await openPilot(mount, g, "?name=Nova");
+  assert.equal($("#pp-friend").hidden, false);
+  await $("#pp-mod-hide").click();
+  await settle();
+  assert.equal($("#pp-friend").hidden, true);
+  assert.equal($("#pp-message").hidden, true);
+});
+
+/** As fsite, but each friends read and ask waits until the test lets it answer: `gate.reads` and
+    `gate.posts` hold the waiting ones' answer functions. */
+function gatedSite(names, first, p = profile()) {
+  const gate = { reads: [], posts: [] };
+  let n = 0;
+  const base = site(p, { names });
+  const f = async (path, init = {}) => {
+    const key = `${init.method || "GET"} ${path}`;
+    if (key === "GET /api/me/inbox/count") return answer(200, counts);
+    if (key === "GET /api/me/friends") {
+      base.calls.push({ key, body: undefined });
+      if (n++ === 0) return answer(200, first);
+      return new Promise((r) => gate.reads.push((list) => r(answer(200, list))));
+    }
+    if (key === "POST /api/me/friends") {
+      const body = JSON.parse(init.body);
+      base.calls.push({ key, body });
+      return new Promise((r) => gate.posts.push((status, out) => r(answer(status, out))));
+    }
+    return base(path, init);
+  };
+  f.calls = base.calls;
+  return { f, gate };
+}
+const limitErr = { error: { code: "request_limit", message: "Too many waiting." } };
+
+test("while an ask is on its way the button waits, and a read that lands then is not drawn", async () => {
+  const { f, gate } = gatedSite(["Vega"], flist());
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-friend").click();
+  await settle();
+  gate.posts.shift()(409, limitErr); // refused: the list is read again, slowly
+  await settle();
+  $("#pp-friend").click(); // asked again while that read is on its way
+  await settle();
+  assert.equal($("#pp-friend").disabled, true, "waits");
+  assert.equal($("#pp-friend-msg").textContent, "Asking \u2068Nova\u2069\u2026");
+  gate.reads.shift()(flist({ friends: [["Nova", "Vega"]] })); // lands while the ask runs
+  await settle();
+  assert.equal($("#pp-friend").textContent, "Add friend", "not drawn");
+  gate.posts.shift()(200, { message: "Asked.", state: "asked", list: flist({ outgoing: [["Nova", "Vega"]] }) });
+  await settle();
+  assert.equal($("#pp-friend").textContent, "Asked");
+});
+
+test("a read that an ask's answer overtook doesn't put the old state back", async () => {
+  const { f, gate } = gatedSite(["Vega"], flist());
+  const { $ } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-friend").click();
+  await settle();
+  gate.posts.shift()(409, limitErr);
+  await settle();
+  $("#pp-friend").click();
+  await settle();
+  gate.posts.shift()(200, { message: "Asked.", state: "asked", list: flist({ outgoing: [["Nova", "Vega"]] }) });
+  await settle();
+  gate.reads.shift()(flist()); // the read from before the ask answers last
+  await settle();
+  assert.equal($("#pp-friend").textContent, "Asked");
+});
+
+test("after an ask, keyboard focus moves to the answer", async () => {
+  const f = fsite(["Vega"], [flist()], {
+    post: () => [200, { message: "Asked.", state: "asked", list: flist({ outgoing: [["Nova", "Vega"]] }) }],
+  });
+  const { $, doc } = await openPilot(mount, f, "?name=Nova");
+  $("#pp-friend").focus();
+  await $("#pp-friend").click();
+  await settle();
+  assert.ok(doc.activeElement === $("#pp-friend-msg"));
+  assert.equal($("#pp-friend-msg").getAttribute("tabindex"), "-1");
+});
+
+test("staff who show a hidden profile get its Add friend and Message at once", async () => {
+  const base = fsite(["Vega"], [flist()], { p: profile({ staff: true, hidden: true }) });
+  const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
+    ? answer(200, profile({ hidden: false }))
+    : base(path, init));
+  g.calls = base.calls;
+  const { $ } = await openPilot(mount, g, "?name=Nova");
+  assert.equal($("#pp-friend").hidden, true);
+  assert.equal($("#pp-message").hidden, true);
+  assert.equal(inboxReads(base), 0, "not read while hidden");
+  await $("#pp-mod-hide").click();
+  await settle();
+  assert.equal($("#pp-friend").hidden, false);
+  assert.equal($("#pp-friend").textContent, "Add friend");
+  assert.equal($("#pp-message").hidden, false);
+});
+
+test("Message shows only once the service answers for the inbox, as the header's Inbox link", async () => {
+  for (const inbox of [[404, { error: { code: "not_found", message: "" } }], [500, { error: { code: "internal", message: "" } }]]) {
+    const f = fsite(["Vega"], [flist()], { inbox });
+    const { $ } = await openPilot(mount, f, "?name=Nova");
+    assert.equal(inboxReads(f), 1);
+    assert.equal($("#pp-message").hidden, true, `no inbox to lead to (${inbox[0]})`);
+    assert.equal($("#pp-friend").hidden, false, "Add friend goes by the friends list");
+  }
+  const g = fsite(["Vega"], [flist()], { inbox: [401, { error: { code: "not_signed_in", message: "" } }] });
+  const out = await openPilot(mount, g, "?name=Nova");
+  assert.equal(out.$("#pp-message").hidden, true);
+  assert.equal(out.$("#pp-friend").hidden, true, "a session that ended: signed out");
+  assert.match(out.$("#pp-friend-msg").textContent, /signed out/);
+});
+
+test("once the inbox answered, Message isn't read for again when staff show the profile", async () => {
+  const base = fsite(["Vega"], [flist()], { p: profile({ staff: true }) });
+  const g = async (path, init = {}) => (path === "/api/admin/profiles/Nova"
+    ? answer(200, profile({ hidden: false }))
+    : base(path, init));
+  g.calls = base.calls;
+  const { $ } = await openPilot(mount, g, "?name=Nova");
+  await $("#pp-mod-clear").click();
+  await settle();
+  assert.equal(inboxReads(base), 1);
+  assert.equal($("#pp-message").hidden, false);
+});

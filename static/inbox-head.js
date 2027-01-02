@@ -85,6 +85,8 @@ export function mount(doc = document, env = {}) {
   const host = el("div", "toasts");
   host.setAttribute("role", "status");
   host.setAttribute("aria-live", "polite");
+  // each pop-up is announced alone, not with the ones still up
+  host.setAttribute("aria-atomic", "false");
   doc.body.append(host);
   function toast(title, text, href) {
     const t = el("div", "toast");
@@ -104,23 +106,28 @@ export function mount(doc = document, env = {}) {
     x.addEventListener("click", () => t.remove());
     t.append(a, x);
     host.append(t);
-    // it stays while the pointer is on it or it has the focus, and goes a while after
-    let held = 0, due = false;
-    const go = () => {
-      if (held) { due = true; return; }
-      t.classList.add("gone");
-      later(() => t.remove(), FADE_MS);
+    // it stays while the pointer is on it or it has the focus, and goes TOAST_MS after it is let
+    // go (or after it came, if it never was held); letting it go again cancels the earlier timer
+    let held = 0, turn = 0;
+    const goLater = () => {
+      const mine = ++turn;
+      later(() => {
+        if (held || mine !== turn) return;
+        t.classList.add("gone");
+        later(() => t.remove(), FADE_MS);
+      }, TOAST_MS);
     };
     const hold = () => { held++; };
     const free = () => {
-      held = Math.max(0, held - 1);
-      if (!held && due) { due = false; later(go, TOAST_MS); }
+      if (!held) return;
+      held--;
+      if (!held) goLater();
     };
     t.addEventListener("pointerenter", hold);
     t.addEventListener("pointerleave", free);
     t.addEventListener("focusin", hold);
     t.addEventListener("focusout", free);
-    later(go, TOAST_MS);
+    goLater();
     return t;
   }
   const named = (name) => { const b = el("bdi", "", name); return b; };

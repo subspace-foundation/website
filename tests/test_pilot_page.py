@@ -67,7 +67,7 @@ class PilotPage(unittest.TestCase):
         self.assertIn('ta.setAttribute("dir", "auto")', js, "reply boxes")
         self.assertIn('el("bdi", "", m.author)', js, "authors' names")
 
-    def test_talks_only_to_the_profile_and_public_listing_endpoints(self):
+    def test_talks_only_to_the_profile_friends_and_public_listing_endpoints(self):
         def used(js):
             found = set()
             for m in re.findall(r'[`"](/api/[^`"?]*)', js):
@@ -76,7 +76,8 @@ class PilotPage(unittest.TestCase):
 
         self.assertEqual(used(PROFILE_JS.read_text()), {
             "/api/profiles/{}", "/api/me", "/api/me/profile", "/api/admin/profiles/{}",
-            "/api/foundry", "/api/foundry/{}/file", "/api/arenas",
+            "/api/foundry", "/api/foundry/{}/file", "/api/arenas", "/api/me/friends",
+            "/api/me/inbox/count",
         })
         self.assertIn("${profilePath()}/wall", PROFILE_JS.read_text())
         self.assertIn("${profilePath()}/avatar", PROFILE_JS.read_text())

@@ -781,3 +781,50 @@ test("the notice joins a change's answer only while that answer still shows", as
   assert.equal(p.$("#fr-msg").textContent, "Star is no longer one of your pilot names. Choose which name asks.");
   assert.equal(p.$("#fr-msg").dataset.kind, "info");
 });
+
+test("a read dropped while an ask ran is read again once that ask is refused", async () => {
+  let gated = false, releaseRead, releasePost;
+  const readGate = new Promise((r) => { releaseRead = r; });
+  const postGate = new Promise((r) => { releasePost = r; });
+  const NEWER = { ...LIST, friends: [friend("Altair"), ...LIST.friends] };
+  const base = routes({
+    "GET /api/me/friends": [200, () => (gated ? NEWER : LIST)], "GET /api/me": [200, ME],
+    "DELETE /api/me/friends/Rigel?as=Nova": [409, { error: { code: "not_friends", message: "Nothing between you and Rigel." } }],
+    "POST /api/me/friends": [409, { error: { code: "request_limit", message: "Too many requests waiting." } }],
+  });
+  let slow = 0;
+  const f = async (path, init = {}) => {
+    const m = init.method || "GET";
+    if (gated && path === "/api/me/friends" && m === "GET" && slow++ === 0) await readGate;
+    if (m === "POST") await postGate;
+    return base(path, init);
+  };
+  const p = await openFriends(mount, f);
+  gated = true;
+  buttonIn(p.$("#fr-outgoing").children[0], "Withdraw").click(); // refused: its read waits
+  await settle(10);
+  p.$("#fr-name").value = "Deneb";
+  p.$("#fr-add").fire("submit"); // an ask on its way
+  await settle(10);
+  releaseRead(); // the withdraw's read lands while the ask runs: dropped
+  await settle(10);
+  assert.equal(p.$("#fr-friends").children.length, 1, "not drawn while the ask runs");
+  releasePost(); // the ask is refused, with no list
+  await settle();
+  assert.equal(p.$("#fr-msg").textContent, "Too many requests waiting.");
+  assert.deepEqual(texts(p.$("#fr-friends")).map((t) => t.includes("Altair")), [true, false], "the list is read again");
+  assert.equal(p.$("#fr-name").value, "Deneb");
+});
+
+test("a refused ask with no read dropped reads nothing more", async () => {
+  const f = routes({
+    "GET /api/me/friends": [200, EMPTY], "GET /api/me": [200, ME],
+    "POST /api/me/friends": [409, { error: { code: "request_limit", message: "Too many." } }],
+  });
+  const p = await openFriends(mount, f);
+  const before = f.calls.length;
+  p.$("#fr-name").value = "Deneb";
+  await p.$("#fr-add").fire("submit");
+  await settle();
+  assert.deepEqual(f.calls.slice(before).map((c) => c.key), ["POST /api/me/friends"]);
+});
